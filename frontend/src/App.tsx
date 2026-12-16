@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import CategoryManager from './CategoryManager';
 import {
   ApiError, errorMessage, getAccounts, getTransactions, syncTransactions, updateCategory,
   type Account, type SyncResult, type Transaction,
@@ -64,6 +65,8 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [showCategories, setShowCategories] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
 
   async function loadAccounts(signal?: AbortSignal) {
     setBankState('loading');
@@ -130,7 +133,7 @@ export default function App() {
     }
   }
 
-  const busy = syncing || loadingTransactions || savingId !== null;
+  const busy = syncing || loadingTransactions || savingId !== null || savingRules;
 
   return (
     <main>
@@ -179,6 +182,18 @@ export default function App() {
           <strong>Sync completed</strong> · {syncResult.from_date} to {syncResult.to_date}
           <p>{syncResult.inserted} inserted · {syncResult.matched} matched · {syncResult.missing} marked missing · {syncResult.skipped_pending} pending skipped</p>
         </div>}
+      </section>
+
+      <section className="panel" aria-labelledby="rules-heading">
+        <div className="section-heading">
+          <div><h2 id="rules-heading">Category rules</h2><p className="muted">Organize categories and keyword matching rules.</p></div>
+          <button className="subtle" aria-expanded={showCategories} aria-controls="category-management"
+            disabled={savingRules} onClick={() => setShowCategories((current) => !current)}>
+            {showCategories ? 'Hide categories' : 'Manage categories'}
+          </button>
+        </div>
+        {showCategories && <div id="category-management"><CategoryManager disabled={busy}
+          onBusyChange={setSavingRules} onRulesChanged={loadTransactions} /></div>}
       </section>
 
       <section className="panel" aria-labelledby="transactions-heading" aria-busy={loadingTransactions}>

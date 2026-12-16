@@ -56,6 +56,24 @@ are not redirected as successful logins.
 - Amounts remain decimal strings and are displayed without floating-point
   conversion or rounding.
 
+## Category rules
+
+Open **Manage categories** to create, rename or delete rule categories and
+add, edit or delete their keywords. Deletions require confirmation. Names
+and keywords are trimmed, required and limited to 100 characters. Category
+names are case-insensitively unique; keywords are unique within each category.
+Duplicate and missing-record errors are shown without discarding input.
+
+Keywords match case-insensitive substrings in descriptions, cleaned descriptions
+and merchant names. Matches in different categories leave a transaction
+uncategorized. Keyword changes, category renames/deletions and sync apply rules
+to all stored uncategorized transactions, across all accounts and including
+missing records. The app reloads stored transactions after rule changes.
+Existing non-null labels are preserved: renaming/deleting a rule category does
+not rename/clear transaction labels. Manual free-text labels do not create
+rule categories. Clearing a transaction label does not immediately reapply rules.
+See [matching behavior and endpoints](../backend/README.md#automatic-category-rules).
+
 ## Validation
 
 ```sh

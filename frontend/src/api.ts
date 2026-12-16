@@ -75,15 +75,22 @@ async function request(path: string, init: RequestInit = {}): Promise<unknown> {
     const messages: Record<number, string> = {
       401: 'Your bank connection needs authorization. Connect to SpareBank 1 again.',
       403: 'The bank denied access. Check your bank API permissions.',
-      404: 'This transaction no longer exists. Reload stored transactions.',
-      409: 'Ambiguous transactions stopped the sync. No changes were saved. Resolve the ambiguity before trying again.',
-      422: 'The request is invalid. Categories must be 1–100 characters, or cleared.',
+      404: path.startsWith('/categories')
+        ? 'This category or keyword no longer exists. Reload categories.'
+        : 'This transaction no longer exists. Reload stored transactions.',
+      409: path.startsWith('/categories')
+        ? 'That category name or keyword already exists. Names are unique ignoring case; keywords must be unique within a category.'
+        : 'Ambiguous transactions stopped the sync. No changes were saved. Resolve the ambiguity before trying again.',
+      422: path.startsWith('/categories')
+        ? 'Names and keywords must contain 1–100 characters after trimming.'
+        : 'The request is invalid. Categories must be 1–100 characters, or cleared.',
       502: 'The bank or backend returned an error. Please try again.',
       503: 'Backend storage is unavailable. Check the database and backend configuration.',
     };
     // Do not display raw upstream error bodies: they can contain financial data.
     throw new ApiError(response.status, messages[response.status] ?? `Request failed (HTTP ${response.status}). Please try again.`);
   }
+  if (response.status === 204) return undefined;
   try {
     return await response.json();
   } catch {
@@ -156,4 +163,68 @@ export async function updateCategory(id: string, category: string | null): Promi
   }));
   if (text(data.id) !== id) throw new ApiError(502, 'The backend returned a different transaction.');
   return nullableText(data.category);
+}
+
+export interface CategoryKeyword {
+  id: string;
+  keyword: string;
+}
+
+export interface RuleCategory {
+  id: string;
+  name: string;
+  keywords: CategoryKeyword[];
+}
+
+function parseKeyword(value: unknown): CategoryKeyword {
+  const data = record(value);
+  return { id: text(data.id), keyword: text(data.keyword) };
+}
+
+function parseCategory(value: unknown): RuleCategory {
+  const data = record(value);
+  if (!Array.isArray(data.keywords)) throw new ApiError(502, 'Invalid category keywords.');
+  return { id: text(data.id), name: text(data.name), keywords: data.keywords.map(parseKeyword) };
+}
+
+function jsonBody(method: 'POST' | 'PATCH', body: { name: string } | { keyword: string }): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function categoryPath(id: string): string {
+  return `/categories/${encodeURIComponent(id)}`;
+}
+
+export async function getCategories(signal?: AbortSignal): Promise<RuleCategory[]> {
+  const data = record(await request('/categories', signal ? { signal } : {}));
+  if (!Array.isArray(data.categories)) throw new ApiError(502, 'Invalid category list.');
+  return data.categories.map(parseCategory);
+}
+
+export async function createRuleCategory(name: string): Promise<RuleCategory> {
+  return parseCategory(await request('/categories', jsonBody('POST', { name })));
+}
+
+export async function renameRuleCategory(id: string, name: string): Promise<string> {
+  const data = record(await request(categoryPath(id), jsonBody('PATCH', { name })));
+  if (text(data.id) !== id) throw new ApiError(502, 'The backend returned a different category.');
+  return text(data.name);
+}
+
+export async function deleteRuleCategory(id: string): Promise<void> {
+  await request(categoryPath(id), { method: 'DELETE' });
+}
+
+export async function saveKeyword(categoryId: string, keyword: string, keywordId?: string): Promise<CategoryKeyword> {
+  const path = `${categoryPath(categoryId)}/keywords${keywordId ? `/${encodeURIComponent(keywordId)}` : ''}`;
+  const data = record(await request(path, jsonBody(keywordId ? 'PATCH' : 'POST', { keyword })));
+  const saved = parseKeyword(data);
+  if (text(data.category_id) !== categoryId || (keywordId && saved.id !== keywordId)) {
+    throw new ApiError(502, 'The backend returned a different keyword.');
+  }
+  return saved;
+}
+
+export async function deleteKeyword(categoryId: string, keywordId: string): Promise<void> {
+  await request(`${categoryPath(categoryId)}/keywords/${encodeURIComponent(keywordId)}`, { method: 'DELETE' });
 }
