@@ -21,6 +21,10 @@ tracked yet; `/auth/refresh` can be used to refresh an expired access token.
 
 ## Local frontend and OAuth return
 
+For the local Docker/Nginx deployment, see the [deployment setup](../README.md).
+It supplies bank configuration at runtime and uses the Nginx callback on
+`http://localhost:8080/auth/callback`, without exposing the backend's port.
+
 See the [React frontend](../frontend/README.md) for local setup and usage.
 Set `FRONTEND_URL=http://localhost:5173/` in `backend/.env` and restart the
 backend to redirect successful OAuth callbacks to the app. The value is a

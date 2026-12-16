@@ -4,6 +4,9 @@ Local, single-user React + TypeScript app. Requires Node.js 22.12+ and npm.
 
 ## Run locally
 
+For a containerized build-and-deploy pipeline with Nginx, see
+[Docker deployment](../README.md). The steps below are for Vite development.
+
 1. Start PostgreSQL and the FastAPI backend at `http://localhost:8000`.
    Follow the [backend setup](../backend/README.md) for credentials and token storage.
    Run Uvicorn from `backend/` with
@@ -157,6 +160,7 @@ npm run build
 ```
 
 Tests use synthetic data only. The build performs strict TypeScript checking.
-`dist/` is a static build, not a deployment solution. Vite's development proxy
-is not included in it; production hosting would require a local reverse proxy
-for `/api`, an appropriate fixed OAuth return URL, and an access-control review.
+`dist/` is a static build. Vite's development proxy is not included in it;
+the [Docker deployment](../README.md) provides Nginx for local static hosting,
+frontend-route fallback, `/api` proxying and the fixed local OAuth callback.
+Public hosting would still require TLS and an access-control review.
