@@ -68,7 +68,11 @@ are not redirected as successful logins.
 - **View transactions** defaults to All transactions. Select Uncategorized only
   to show rows whose category is `null`. Filtering is local, stays selected on
   reload and updates after category changes; it does not trigger a bank sync.
-- Categories are free text, trimmed on save, maximum 100 characters.
+- Select an existing rule category from a row's dropdown or enter free text,
+  then Save. The dropdown and text field share the same draft and keyword-review
+  flow. Choices load once for the list, refresh after rule changes, and reload
+  when returning from Categories. Failed choice loading has a retry control and
+  does not prevent typing. Categories are trimmed on save, maximum 100 characters.
   Clear or save an empty field to send `null` (Uncategorized). Failed saves
   retain the draft and display an error. Category requests use database UUIDs.
 - When assigning a category, **Create matching rule** is checked by default.

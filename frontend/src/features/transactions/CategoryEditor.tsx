@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { errorMessage, type Transaction } from '../../api';
+import { errorMessage, type RuleCategory, type Transaction } from '../../api';
 
-export default function CategoryEditor({ transaction, disabled, saving, onSave }: {
+export default function CategoryEditor({ transaction, disabled, saving, categories, categoriesDisabled, onSave }: {
   transaction: Transaction;
   disabled: boolean;
   saving: boolean;
+  categories: readonly RuleCategory[];
+  categoriesDisabled: boolean;
   onSave: (id: string, category: string | null, keyword?: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(transaction.category ?? '');
@@ -16,6 +18,12 @@ export default function CategoryEditor({ transaction, disabled, saving, onSave }
   const invalidKeyword = changingCategory && createRule && (!keyword.trim() || keyword.trim().length > 100);
 
   useEffect(() => { setDraft(transaction.category ?? ''); }, [transaction.category]);
+
+  function changeDraft(value: string) {
+    setDraft(value);
+    setSaved(null);
+    setError(null);
+  }
 
   async function save(category: string | null) {
     setError(null);
@@ -34,12 +42,22 @@ export default function CategoryEditor({ transaction, disabled, saving, onSave }
       event.preventDefault();
       void save(draft.trim() || null);
     }}>
+      <label className="sr-only" htmlFor={`category-choice-${transaction.id}`}>
+        Choose existing category for {transaction.description ?? 'transaction'} on {transaction.booking_date}
+      </label>
+      <select className="category-choice" id={`category-choice-${transaction.id}`}
+        value={categories.some((category) => category.name === draft) ? draft : ''}
+        disabled={disabled || categoriesDisabled || categories.length === 0}
+        onChange={(event) => changeDraft(event.target.value)}>
+        <option value="" disabled>Choose existing category</option>
+        {categories.map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}
+      </select>
       <label className="sr-only" htmlFor={`category-${transaction.id}`}>
         Category for {transaction.description ?? 'transaction'} on {transaction.booking_date}
       </label>
       <input id={`category-${transaction.id}`} value={draft} maxLength={100}
         placeholder="Uncategorized" disabled={disabled}
-        onChange={(event) => { setDraft(event.target.value); setSaved(null); setError(null); }} />
+        onChange={(event) => changeDraft(event.target.value)} />
       {changingCategory && <div className="rule-preview">
         <label className="checkbox-label">
           <input type="checkbox" checked={createRule} disabled={disabled}

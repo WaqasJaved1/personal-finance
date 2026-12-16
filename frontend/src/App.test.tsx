@@ -33,11 +33,11 @@ function respond(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status });
 }
 
-function mockBackend(options: { accountStatus?: number; storedStatus?: number; rows?: Transaction[]; syncStatus?: number; patchStatus?: number } = {}) {
+function mockBackend(options: { accountStatus?: number; storedStatus?: number; rows?: Transaction[]; syncStatus?: number; patchStatus?: number; categories?: RuleCategory[]; categoryStatus?: number } = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/sparebank/accounts') return respond(accounts, options.accountStatus ?? 200);
-    if (url === '/api/categories') return respond({ categories: [] });
+    if (url === '/api/categories') return respond({ categories: options.categories ?? [] }, options.categoryStatus ?? 200);
     if (url === '/api/sparebank/transactions/stored') {
       return respond({ transactions: options.rows ?? [transaction] }, options.storedStatus ?? 200);
     }
@@ -58,6 +58,57 @@ afterEach(() => {
 });
 
 describe('finance workflow', () => {
+  it('selects an existing category while preserving free-text entry and sharing one choices request across rows', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockBackend({
+      categories: [{ id: 'existing-category', name: 'Housing', keywords: [] }],
+      rows: [
+        transaction,
+        { ...transaction, id: 'a1d5a5d6-efc2-4405-a589-aed2ce82a961', description: 'Another purchase', category: 'Legacy label' },
+      ],
+    });
+    render(<App />);
+    expect(screen.getByText('Loading category choices...')).toBeTruthy();
+    await screen.findByText('Synthetic purchase');
+    const row = within(screen.getByText('Synthetic purchase').closest('tr')!);
+    const dropdown = row.getByRole('combobox', { name: /Choose existing category/ });
+    await waitFor(() => expect((dropdown as HTMLSelectElement).disabled).toBe(false));
+    await user.selectOptions(dropdown, 'Housing');
+    expect((row.getByRole('textbox', { name: /^Category for/ }) as HTMLInputElement).value).toBe('Housing');
+    expect(row.getByRole('textbox', { name: 'Review rule keyword' })).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    await user.click(row.getByRole('checkbox', { name: 'Create matching rule' }));
+    await user.click(row.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Category saved');
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/sparebank/transactions/${transaction.id}/category`,
+      expect.objectContaining({ body: '{"category":"Housing"}' }));
+    await user.click(row.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect((dropdown as HTMLSelectElement).value).toBe(''));
+    await user.type(row.getByRole('textbox'), 'New custom label');
+    expect((dropdown as HTMLSelectElement).value).toBe('');
+    expect((row.getByRole('textbox') as HTMLInputElement).value).toBe('New custom label');
+    expect((screen.getByRole('textbox', { name: /Category for Another purchase/ }) as HTMLInputElement).value).toBe('Legacy label');
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/categories')).toHaveLength(1);
+  });
+
+  it('allows free-text editing when category choices fail and retries without losing the draft', async () => {
+    const user = userEvent.setup();
+    const options = { categoryStatus: 503, categories: [{ id: 'existing-category', name: 'Housing', keywords: [] }] };
+    mockBackend(options);
+    render(<App />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Category choices are unavailable');
+    await screen.findByText('Synthetic purchase');
+    const dropdown = screen.getByRole('combobox', { name: /Choose existing category/ });
+    expect((dropdown as HTMLSelectElement).disabled).toBe(true);
+    await user.type(screen.getByRole('textbox'), 'Custom');
+    options.categoryStatus = 200;
+    await user.click(screen.getByRole('button', { name: 'Retry category choices' }));
+    await waitFor(() => expect((dropdown as HTMLSelectElement).disabled).toBe(false));
+    expect((screen.getByRole('textbox', { name: /^Category for/ }) as HTMLInputElement).value).toBe('Custom');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(dropdown).getByRole('option', { name: 'Housing' })).toBeTruthy();
+  });
+
   it('starts on an empty dashboard and opens separate admin pages through Settings', async () => {
     const user = userEvent.setup();
     const fetchMock = mockBackend();
@@ -79,7 +130,7 @@ describe('finance workflow', () => {
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'New category name' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Settings' })).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it.each(['/admin', '/admin/transactions'])('supports direct entry at %s', async (path) => {
@@ -127,7 +178,7 @@ describe('finance workflow', () => {
     await user.selectOptions(filter, 'all');
     expect(screen.getByText('Categorized purchase')).toBeTruthy();
     expect(screen.getByText('Literal label purchase')).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('updates the filtered list after saving or clearing categories and preserves the filter on reload', async () => {
@@ -161,7 +212,7 @@ describe('finance workflow', () => {
     expect(screen.getByText('Loading bank accounts…')).toBeTruthy();
     expect(screen.getByText('Loading stored transactions…')).toBeTruthy();
     await screen.findByText('No stored transactions yet');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   const ruleCategoryId = 'c1d5a5d6-efc2-4405-a589-aed2ce82a961';
@@ -282,7 +333,7 @@ describe('finance workflow', () => {
       await user.click(screen.getByRole('checkbox', { name: 'Create matching rule' }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText('Category saved');
-      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/categories'))).toBe(false);
+      expect(fetchMock.mock.calls.some(([url, init]) => String(url).startsWith('/api/categories') && init?.method === 'POST')).toBe(false);
     });
 
     it('creates, renames and deletes categories and keywords, refreshing transactions after rule changes', async () => {
@@ -449,7 +500,9 @@ describe('finance workflow', () => {
 
   it('handles an empty bank account list without offering sync', async () => {
     const fetchMock = mockBackend({ rows: [] });
-    fetchMock.mockImplementationOnce(async () => respond({ accounts: [] }));
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => input === '/api/sparebank/accounts'
+      ? Promise.resolve(respond({ accounts: [] })) : fallback(input, init));
     render(<App />);
     expect(await screen.findByText('No accounts are available from the bank.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Sync this month' })).toBeNull();
@@ -461,7 +514,7 @@ describe('finance workflow', () => {
     render(<App />);
     const sync = await screen.findByRole('button', { name: 'Sync this month' });
     await screen.findByText('Synthetic purchase');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Account to sync' }), 'key /+?');
     await user.click(sync);
     await screen.findByText('Sync completed');
@@ -482,7 +535,7 @@ describe('finance workflow', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('No changes were saved');
     expect(screen.queryByText('Sync completed')).toBeNull();
     expect(screen.getByText('Synthetic purchase')).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('patches by database UUID, trims free text, clears with null and preserves decimal strings', async () => {
@@ -526,7 +579,15 @@ describe('finance workflow', () => {
   it('shows a network error and can retry the connection', async () => {
     const user = userEvent.setup();
     const fetchMock = mockBackend({ rows: [] });
-    fetchMock.mockRejectedValueOnce(new TypeError('Synthetic network error'));
+    const fallback = fetchMock.getMockImplementation()!;
+    let failConnection = true;
+    fetchMock.mockImplementation((input, init) => {
+      if (input === '/api/sparebank/accounts' && failConnection) {
+        failConnection = false;
+        return Promise.reject(new TypeError('Synthetic network error'));
+      }
+      return fallback(input, init);
+    });
     render(<App />);
     expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the backend');
     await user.click(screen.getByRole('button', { name: 'Check connection' }));

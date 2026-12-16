@@ -61,6 +61,7 @@ td.amount { font-weight: 600; }
 .amount span { font-weight: 400; color: #62736d; font-size: 0.75rem; }
 .income { color: #196948; }
 .category-editor { width: 220px; }
+.category-choice { margin-bottom: 8px; }
 .rule-preview { margin-top: 12px; padding: 10px; background: #f5f8f6; border-radius: 7px; }
 .checkbox-label { display: flex; align-items: center; gap: 8px; }
 .checkbox-label input { width: auto; min-height: auto; }

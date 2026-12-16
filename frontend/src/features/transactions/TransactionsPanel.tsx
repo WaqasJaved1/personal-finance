@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import CategoryEditor from './CategoryEditor';
 import type { useStoredTransactions } from './useStoredTransactions';
+import { useCategoryOptions } from './useCategoryOptions';
 
 export default function TransactionsPanel({ stored, disabled }: {
   stored: ReturnType<typeof useStoredTransactions>;
   disabled: boolean;
 }) {
   const [uncategorizedOnly, setUncategorizedOnly] = useState(false);
+  const categoryOptions = useCategoryOptions(stored.rulesRevision);
   const visibleTransactions = uncategorizedOnly
     ? stored.transactions.filter((transaction) => transaction.category === null)
     : stored.transactions;
@@ -25,6 +27,14 @@ export default function TransactionsPanel({ stored, disabled }: {
           <option value="uncategorized">Uncategorized only</option>
         </select>
       </label>
+      {categoryOptions.loading && <p role="status">Loading category choices...</p>}
+      {categoryOptions.error && <div className="error" role="alert">
+        Category choices are unavailable. {categoryOptions.error} You can still type a category.
+        {' '}<button className="small subtle" disabled={disabled || categoryOptions.loading}
+          onClick={() => void categoryOptions.reload()}>Retry category choices</button>
+      </div>}
+      {!categoryOptions.loading && !categoryOptions.error && categoryOptions.categories.length === 0 &&
+        <p className="hint">No existing categories to select. You can still type a category.</p>}
       {stored.loading && <p role="status">Loading stored transactions…</p>}
       {stored.error && <div className="error" role="alert">{stored.error}
         {stored.transactions.length > 0 && <p>Showing previously loaded data; it may be out of date.</p>}</div>}
@@ -40,10 +50,12 @@ export default function TransactionsPanel({ stored, disabled }: {
           <td><span className="description">{transaction.description || 'No description'}</span>
             <span className="account-detail">{transaction.account_name || 'Account'} · {transaction.account_number}</span></td>
           <td className={`amount ${transaction.amount.startsWith('-') ? '' : 'income'}`}>{transaction.amount} <span>{transaction.currency}</span></td>
-          <td><CategoryEditor transaction={transaction} disabled={disabled} saving={stored.savingId === transaction.id} onSave={stored.saveCategory} /></td>
+          <td><CategoryEditor transaction={transaction} disabled={disabled} saving={stored.savingId === transaction.id}
+            categories={categoryOptions.categories} categoriesDisabled={categoryOptions.loading || categoryOptions.error !== null}
+            onSave={stored.saveCategory} /></td>
         </tr>)}</tbody>
       </table></div>}
-      <p className="hint">Categories are free text (up to 100 characters). Save a blank category or use Clear for Uncategorized. Stored data stays available without a bank connection.</p>
+      <p className="hint">Choose an existing category or type free text (up to 100 characters), then Save. Save a blank category or use Clear for Uncategorized. Stored data stays available without a bank connection.</p>
     </section>
   );
 }
