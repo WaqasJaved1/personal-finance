@@ -55,3 +55,17 @@ The sync doesn't run automatically. Transaction data, including account and
 payment details, is stored in PostgreSQL **without application-level
 encryption**. Protect the database and backups, and keep the unauthenticated
 backend local.
+
+## Categorizing stored transactions
+
+`GET /sparebank/transactions/stored` lists currently present synced transactions,
+including their database UUID and category. Amounts are returned as decimal
+strings. Set a category with
+`PATCH /sparebank/transactions/{transaction_id}/category` and a JSON body such
+as `{"category": "Groceries"}`; use `{"category": null}` to clear it.
+Categories are free text, and `null` means Uncategorized.
+
+The backend adds the nullable column automatically on the first transaction
+store access. The database user must own the existing table to alter it.
+Categories are retained when a transaction matches during sync. If matching
+fields change and sync creates a new record, its category starts as null.

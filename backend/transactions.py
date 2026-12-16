@@ -1,14 +1,25 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Annotated, Optional
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from bank_transactions import fetch_transactions
 from transaction_sync import sync_transactions
+from transaction_store import list_stored_transactions, set_transaction_category
 
 
 router = APIRouter(prefix="/sparebank")
+
+
+class CategoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: Optional[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    ]
 
 
 @router.get("/transactions")
@@ -46,3 +57,21 @@ async def sync_account_transactions(
     result = await sync_transactions(account_key, today)
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@router.get("/transactions/stored")
+async def get_stored_transactions(response: Response):
+    """List currently present, synced transactions and their categories."""
+    data = await list_stored_transactions()
+    response.headers["Cache-Control"] = "no-store"
+    return data
+
+
+@router.patch("/transactions/{transaction_id}/category")
+async def update_transaction_category(
+    transaction_id: UUID, body: CategoryUpdate, response: Response,
+):
+    """Set a category or clear it with null."""
+    data = await set_transaction_category(transaction_id, body.category)
+    response.headers["Cache-Control"] = "no-store"
+    return data

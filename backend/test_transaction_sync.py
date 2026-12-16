@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+import transaction_store
 import transaction_sync
 import transactions
 
@@ -115,7 +116,7 @@ class SyncPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_resync_preserves_ids_and_ambiguity_rolls_back(self):
         with patch.object(
-            transaction_sync.psycopg.AsyncConnection, "connect",
+            transaction_store.psycopg.AsyncConnection, "connect",
             new_callable=AsyncMock, return_value=ConnectionLease(self.connection),
         ), patch.object(
             transaction_sync.accounts, "fetch_accounts", new_callable=AsyncMock,
@@ -133,24 +134,26 @@ class SyncPostgresTests(unittest.IsolatedAsyncioTestCase):
             original = await cursor.fetchone()
             self.assertEqual(first["inserted"], 1)
             self.assertEqual(first["skipped_pending"], 1)
+            await transaction_store.set_transaction_category(original[0], "Groceries")
 
             fetch.return_value = {"transactions": [transaction(description="updated")]}
             second = await transaction_sync.sync_transactions("test-key", date(2026, 12, 16))
             cursor = await self.connection.execute(
-                "SELECT id, data, present FROM bank_transactions"
+                "SELECT id, data, present, category FROM bank_transactions"
             )
             updated = await cursor.fetchone()
             self.assertEqual(second["matched"], 1)
             self.assertEqual(original[0], updated[0])
             self.assertEqual(updated[1]["description"], "updated")
             self.assertTrue(updated[2])
+            self.assertEqual(updated[3], "Groceries")
 
             fetch.return_value = {"transactions": [transaction(), transaction()]}
             with self.assertRaises(HTTPException) as error:
                 await transaction_sync.sync_transactions("test-key", date(2026, 12, 16))
             self.assertEqual(error.exception.status_code, 409)
             cursor = await self.connection.execute(
-                "SELECT id, data, present FROM bank_transactions"
+                "SELECT id, data, present, category FROM bank_transactions"
             )
             self.assertEqual(await cursor.fetchone(), updated)
 
@@ -166,7 +169,7 @@ class SyncPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_row_limit_stops_without_changing_existing_data(self):
         with patch.object(
-            transaction_sync.psycopg.AsyncConnection, "connect",
+            transaction_store.psycopg.AsyncConnection, "connect",
             new_callable=AsyncMock, return_value=ConnectionLease(self.connection),
         ), patch.object(
             transaction_sync.accounts, "fetch_accounts", new_callable=AsyncMock,
