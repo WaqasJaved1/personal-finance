@@ -11,18 +11,14 @@ ACCOUNTS_URL = "https://api.sparebank1.no/personal/banking/accounts"
 @router.get("/accounts")
 async def list_accounts(response: Response):
     """Return the bank's default list of accounts for the authenticated user."""
-    if not auth.access_token:
-        raise HTTPException(
-            status_code=401,
-            detail="Not authenticated. Complete bank OAuth first."
-        )
+    access_token = await auth.get_access_token()
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             bank_response = await client.get(
                 ACCOUNTS_URL,
                 headers={
-                    "Authorization": f"Bearer {auth.access_token}",
+                    "Authorization": f"Bearer {access_token}",
                     "Accept": "application/vnd.sparebank1.v1+json; charset=utf-8",
                 },
             )

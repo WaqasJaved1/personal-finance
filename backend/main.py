@@ -32,17 +32,13 @@ async def health():
 
 @app.get("/sparebank/helloworld")
 async def sparebank_hello_world():
-    if not auth.access_token:
-        raise HTTPException(
-            status_code=401,
-            detail="Not authenticated. Complete bank OAuth first."
-        )
+    access_token = await auth.get_access_token()
 
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.get(
             HELLO_WORLD_URL,
             headers={
-                "Authorization": f"Bearer {auth.access_token}",
+                "Authorization": f"Bearer {access_token}",
                 "Accept": "application/vnd.sparebank1.v1+json; charset=utf-8",
             },
         )

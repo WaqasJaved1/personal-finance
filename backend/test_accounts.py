@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import accounts
@@ -17,7 +18,10 @@ class AccountsTests(unittest.TestCase):
     def test_requires_authentication(self):
         with patch.object(auth, "access_token", None), patch.object(
             accounts.httpx.AsyncClient, "get", new_callable=AsyncMock
-        ) as get:
+        ) as get, patch.object(
+            auth, "refresh_access_token", new_callable=AsyncMock,
+            side_effect=HTTPException(status_code=401, detail="Authenticate first"),
+        ):
             response = self.client.get("/sparebank/accounts")
         self.assertEqual(response.status_code, 401)
         get.assert_not_awaited()

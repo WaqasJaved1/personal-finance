@@ -10,6 +10,8 @@ from fastapi import APIRouter, Cookie, HTTPException, Query, Response
 from urllib.parse import urlencode, urlparse
 from fastapi.responses import RedirectResponse
 
+import token_store
+
 load_dotenv()
 
 router = APIRouter(prefix="/auth")
@@ -21,12 +23,10 @@ REDIRECT_URI = os.getenv("BANK_REDIRECT_URI")
 FIN_INST = os.getenv("BANK_FIN_INST")
 
 TOKEN_URL = "https://api.sparebank1.no/oauth/token"
-# Temporary in-memory token storage for development.
-# These tokens will be lost when the server restarts.
+# Access tokens are temporary; refresh tokens are encrypted in PostgreSQL.
 access_token = None
-refresh_token = None
 
-# Pending logins are process-local, like the tokens, and expire after 10 minutes.
+# Pending logins are process-local and expire after 10 minutes.
 OAUTH_STATE_TTL = 600
 pending_oauth_states: dict[str, tuple[str, float]] = {}
 
@@ -38,7 +38,7 @@ async def auth_callback(
     state: str = Query(...),
     bank_oauth_session: Optional[str] = Cookie(default=None),
 ):
-    global access_token, refresh_token
+    global access_token
 
     pending = pending_oauth_states.get(bank_oauth_session or "")
     if (
@@ -85,64 +85,91 @@ async def auth_callback(
             detail="SpareBank 1 token exchange failed"
         )
 
-    token_data = response.json()
-
-    access_token = token_data.get("access_token")
-    refresh_token = token_data.get("refresh_token")
-
-    if not access_token:
-        raise HTTPException(
-            status_code=502,
-            detail="No access token returned by bank"
-        )
+    new_access_token, new_refresh_token = parse_tokens(response)
+    try:
+        async with token_store.open_store() as store:
+            await store.save(new_refresh_token)
+    except token_store.TokenStoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    access_token = new_access_token
 
     return {
         "message": "Authentication successful!",
         "access_token_received": True,
-        "refresh_token_received": bool(refresh_token),
-        "token_type": token_data.get("token_type"),
+        "refresh_token_received": bool(new_refresh_token),
+        "token_type": response.json().get("token_type"),
     }
+
+
+def parse_tokens(response):
+    try:
+        token_data = response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Invalid bank token response") from exc
+    if not isinstance(token_data, dict):
+        raise HTTPException(status_code=502, detail="Invalid bank token response")
+    new_access_token = token_data.get("access_token")
+    new_refresh_token = token_data.get("refresh_token")
+    if not isinstance(new_access_token, str) or not new_access_token:
+        raise HTTPException(status_code=502, detail="No access token returned by bank")
+    if new_refresh_token is not None and (
+        not isinstance(new_refresh_token, str) or not new_refresh_token
+    ):
+        raise HTTPException(status_code=502, detail="Invalid bank refresh token")
+    return new_access_token, new_refresh_token
+
+
+async def refresh_access_token(force: bool = False):
+    global access_token
+
+    try:
+        async with token_store.open_store() as store:
+            if access_token and not force:
+                return access_token
+            refresh_token = await store.load()
+            if not refresh_token:
+                raise HTTPException(
+                    status_code=401,
+                    detail="No refresh token available. Authenticate first."
+                )
+            payload = {
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            }
+            try:
+                async with httpx.AsyncClient(timeout=20) as client:
+                    response = await client.post(TOKEN_URL, data=payload)
+            except httpx.RequestError as exc:
+                raise HTTPException(
+                    status_code=502, detail="Could not connect to SpareBank 1"
+                ) from exc
+            if response.status_code in (400, 401):
+                raise HTTPException(
+                    status_code=401,
+                    detail="Bank token refresh rejected. Authenticate again."
+                )
+            if response.is_error:
+                raise HTTPException(status_code=502, detail="Token refresh failed")
+            new_access_token, new_refresh_token = parse_tokens(response)
+            if new_refresh_token is not None:
+                await store.save(new_refresh_token)
+        access_token = new_access_token
+        return access_token
+    except token_store.TokenStoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+async def get_access_token():
+    if access_token:
+        return access_token
+    return await refresh_access_token()
 
 
 @router.post("/refresh")
 async def refresh_bank_token():
-    global access_token, refresh_token
-
-    if not refresh_token:
-        raise HTTPException(
-            status_code=401,
-            detail="No refresh token available. Authenticate first."
-        )
-
-    payload = {
-        "client_id": CLIENT_ID,
-        "client_secret": CLIENT_SECRET,
-        "refresh_token": refresh_token,
-        "grant_type": "refresh_token",
-    }
-
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(
-            TOKEN_URL,
-            data=payload,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-        )
-
-    if response.is_error:
-        raise HTTPException(
-            status_code=502,
-            detail="Token refresh failed"
-        )
-
-    token_data = response.json()
-
-    access_token = token_data.get("access_token")
-    refresh_token = token_data.get(
-        "refresh_token", refresh_token
-    )
-
+    await refresh_access_token(force=True)
     return {"message": "Token refreshed successfully"}
 
 

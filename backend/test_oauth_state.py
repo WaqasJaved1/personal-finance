@@ -1,5 +1,6 @@
 import time
 import unittest
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -8,6 +9,17 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+
+
+class MemoryTokenStore:
+    def __init__(self):
+        self.token = None
+
+    async def load(self):
+        return self.token
+
+    async def save(self, token):
+        self.token = token
 
 
 class OAuthStateTests(unittest.TestCase):
@@ -21,10 +33,18 @@ class OAuthStateTests(unittest.TestCase):
             REDIRECT_URI="http://testserver/auth/callback",
             FIN_INST="bank",
             access_token=None,
-            refresh_token=None,
         )
         self.config.start()
         self.addCleanup(self.config.stop)
+        self.store = MemoryTokenStore()
+
+        @asynccontextmanager
+        async def open_store():
+            yield self.store
+
+        self.store_patch = patch.object(auth.token_store, "open_store", open_store)
+        self.store_patch.start()
+        self.addCleanup(self.store_patch.stop)
         self.addCleanup(self.client.close)
         self.addCleanup(auth.pending_oauth_states.clear)
 
@@ -139,6 +159,73 @@ class OAuthStateTests(unittest.TestCase):
             [call.kwargs["headers"]["Authorization"] for call in get.await_args_list],
             ["Bearer first-access", "Bearer new-access"],
         )
+
+    def test_refresh_token_restores_access_after_restart_and_rotation(self):
+        state, _ = self.login(self.client)
+        token_responses = [
+            httpx.Response(200, json={
+                "access_token": "first", "refresh_token": "refresh-1"
+            }),
+            httpx.Response(200, json={
+                "access_token": "second", "refresh_token": "refresh-2"
+            }),
+            httpx.Response(200, json={"access_token": "third"}),
+        ]
+        with patch.object(
+            auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+            side_effect=token_responses,
+        ) as post, patch.object(
+            main.httpx.AsyncClient, "get", new_callable=AsyncMock,
+            return_value=httpx.Response(200, json={"accounts": []}),
+        ) as get:
+            callback = self.client.get(
+                "/auth/callback", params={"code": "code", "state": state}
+            )
+            auth.access_token = None
+            first = self.client.get("/sparebank/accounts")
+            auth.access_token = None
+            second = self.client.get("/sparebank/accounts")
+
+        self.assertEqual(callback.status_code, 200)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(self.store.token, "refresh-2")
+        self.assertEqual(
+            [call.kwargs["data"]["refresh_token"] for call in post.await_args_list[1:]],
+            ["refresh-1", "refresh-2"],
+        )
+        self.assertEqual(
+            [call.kwargs["headers"]["Authorization"] for call in get.await_args_list],
+            ["Bearer second", "Bearer third"],
+        )
+
+    def test_storage_failure_does_not_claim_login_succeeded(self):
+        state, _ = self.login(self.client)
+        with patch.object(
+            self.store, "save", new_callable=AsyncMock,
+            side_effect=auth.token_store.TokenStoreError("Storage unavailable"),
+        ), patch.object(
+            auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+            return_value=httpx.Response(200, json={
+                "access_token": "access", "refresh_token": "refresh"
+            }),
+        ):
+            response = self.client.get(
+                "/auth/callback", params={"code": "code", "state": state}
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertIsNone(auth.access_token)
+
+    def test_rejected_refresh_requires_login_without_erasing_stored_token(self):
+        self.store.token = "refresh-token"
+        with patch.object(
+            auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+            return_value=httpx.Response(400, json={"error": "invalid_grant"}),
+        ):
+            response = self.client.get("/sparebank/accounts")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.store.token, "refresh-token")
+        self.assertIsNone(auth.access_token)
 
 
 if __name__ == "__main__":
