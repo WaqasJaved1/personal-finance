@@ -18,3 +18,17 @@ stored refresh token to obtain a new access token.
 The token store is for one bank connection and the endpoints are not protected
 by application authentication. Keep the server local. Token expiry is not
 tracked yet; `/auth/refresh` can be used to refresh an expired access token.
+
+## Viewing transactions
+
+`GET /sparebank/transactions?account_key=...` fetches one account's transactions
+directly from the bank without storing them. Use the `key` returned by
+`/sparebank/accounts`. The optional `from_date` and `to_date` parameters use
+`YYYY-MM-DD`; missing dates default respectively to the first of the current
+month and today in Norwegian time. The start must not be later than the end.
+The bank controls any response limits, and this endpoint does not paginate.
+
+The endpoint requests both recent and historical transactions. The bank may
+report a partial response; the endpoint returns an error rather than presenting
+incomplete data as a successful response. Transaction IDs can change between
+sessions, so they cannot be used as durable identifiers for a future sync.
