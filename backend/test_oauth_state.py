@@ -1,0 +1,145 @@
+import time
+import unittest
+from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+from fastapi.testclient import TestClient
+
+import auth
+import main
+
+
+class OAuthStateTests(unittest.TestCase):
+    def setUp(self):
+        auth.pending_oauth_states.clear()
+        self.client = TestClient(main.app)
+        self.config = patch.multiple(
+            auth,
+            CLIENT_ID="client",
+            CLIENT_SECRET="secret",
+            REDIRECT_URI="http://testserver/auth/callback",
+            FIN_INST="bank",
+            access_token=None,
+            refresh_token=None,
+        )
+        self.config.start()
+        self.addCleanup(self.config.stop)
+        self.addCleanup(self.client.close)
+        self.addCleanup(auth.pending_oauth_states.clear)
+
+    def login(self, client):
+        response = client.get("/auth/login", follow_redirects=False)
+        state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+        return state, response.cookies["bank_oauth_session"]
+
+    def test_valid_state_is_exchanged_once(self):
+        state, session = self.login(self.client)
+        token_response = httpx.Response(
+            200, json={"access_token": "access", "refresh_token": "refresh"}
+        )
+        with patch.object(
+            auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+            return_value=token_response,
+        ) as post:
+            response = self.client.get(
+                "/auth/callback", params={"code": "code", "state": state}
+            )
+            replay = self.client.get(
+                "/auth/callback",
+                params={"code": "code", "state": state},
+                headers={"cookie": f"bank_oauth_session={session}"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(post.await_count, 1)
+        self.assertEqual(post.await_args.kwargs["data"]["state"], state)
+        self.assertEqual(replay.status_code, 400)
+
+    def test_state_is_bound_to_browser_and_invalid_state_does_not_consume_it(self):
+        state, _ = self.login(self.client)
+        with TestClient(main.app) as other, TestClient(main.app) as no_cookie:
+            other_state, _ = self.login(other)
+            wrong_browser = other.get(
+                "/auth/callback", params={"code": "code", "state": state}
+            )
+            missing_cookie = no_cookie.get(
+                "/auth/callback", params={"code": "code", "state": state}
+            )
+
+        self.assertEqual(wrong_browser.status_code, 400)
+        self.assertEqual(missing_cookie.status_code, 400)
+        self.assertNotEqual(state, other_state)
+        self.assertEqual(len(auth.pending_oauth_states), 2)
+
+    def test_expired_state_is_rejected(self):
+        state, session = self.login(self.client)
+        auth.pending_oauth_states[session] = (state, time.monotonic() - 1)
+        response = self.client.get(
+            "/auth/callback", params={"code": "code", "state": state}
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_multiple_browsers_can_complete_their_own_logins(self):
+        state, _ = self.login(self.client)
+        with TestClient(main.app) as other:
+            other_state, _ = self.login(other)
+            token_response = httpx.Response(200, json={"access_token": "access"})
+            with patch.object(
+                auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+                return_value=token_response,
+            ):
+                first = self.client.get(
+                    "/auth/callback", params={"code": "code", "state": state}
+                )
+                second = other.get(
+                    "/auth/callback", params={"code": "code", "state": other_state}
+                )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+
+    def test_https_callback_uses_secure_cookie(self):
+        with patch.object(auth, "REDIRECT_URI", "https://example.com/auth/callback"):
+            response = self.client.get("/auth/login", follow_redirects=False)
+        cookie = response.headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=lax", cookie)
+        self.assertIn("Secure", cookie)
+
+    def test_bank_endpoint_uses_login_and_refreshed_tokens(self):
+        self.assertEqual(self.client.get("/sparebank/helloworld").status_code, 401)
+        state, _ = self.login(self.client)
+        token_responses = [
+            httpx.Response(200, json={
+                "access_token": "first-access", "refresh_token": "refresh"
+            }),
+            httpx.Response(200, json={"access_token": "new-access"}),
+        ]
+        with patch.object(
+            auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+            side_effect=token_responses,
+        ) as post, patch.object(
+            main.httpx.AsyncClient, "get", new_callable=AsyncMock,
+            return_value=httpx.Response(200, json={"message": "hello"}),
+        ) as get:
+            callback = self.client.get(
+                "/auth/callback", params={"code": "code", "state": state}
+            )
+            first = self.client.get("/sparebank/helloworld")
+            refreshed = self.client.post("/auth/refresh")
+            second = self.client.get("/sparebank/helloworld")
+
+        self.assertEqual(callback.status_code, 200)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(post.await_args_list[1].kwargs["data"]["refresh_token"], "refresh")
+        self.assertEqual(
+            [call.kwargs["headers"]["Authorization"] for call in get.await_args_list],
+            ["Bearer first-access", "Bearer new-access"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
