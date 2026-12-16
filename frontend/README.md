@@ -24,7 +24,7 @@ or the database to a public network: the APIs are not application-authenticated.
 
 ## Pages and navigation
 
-- `/` opens the empty **Dashboard**. It does not load financial data.
+- `/` opens the **Dashboard**, which reads stored transactions to show monthly expenditure.
 - The small **Settings** link opens `/admin/transactions`.
 - **Transactions** contains the bank connection, manual sync and stored list.
 - **Categories** at `/admin/categories` contains category and keyword management.
@@ -35,6 +35,31 @@ The app uses React Router with browser history. Direct links and reloads work
 with the Vite dev server. Static hosting must serve `index.html` for frontend
 routes while forwarding `/api/*` to the backend. The admin area is an
 organizational separation, not an authentication or authorization mechanism.
+
+## Dashboard
+
+The dashboard shows total expenditure, a category bar chart (shares of total
+spending), and a filled line comparing actual spending with a fixed **NOK 40,000**
+monthly plan. Spending beyond the plan is shown explicitly; the line stops at
+100% rather than overflowing.
+
+The total and budget line share a compact horizontal card on desktop.
+The category panel sizes naturally to its content, with all bars in one column.
+Content can grow and scroll rather than clipping categories or amounts.
+Smaller screens stack the budget card.
+
+Figures include currently present stored transactions across all accounts,
+from the first of the current month through today using `Europe/Oslo` dates.
+Only negative NOK amounts count. Categories `Income` and `Transfers & savings`
+are excluded, ignoring case and surrounding whitespace. Positive amounts,
+including refunds, do not offset expenditure. Uncategorized spending is included;
+category labels are grouped ignoring case. Non-NOK expense transactions are
+flagged with currency/counts and excluded, never converted.
+
+Amounts are summed with exact decimal arithmetic and rounded to two decimals
+only for display. **Refresh dashboard** reloads the database without bank access
+or a sync. Loading, no-spending and error states are shown; failed refreshes
+explicitly mark any previous figures as potentially stale.
 
 ## Bank connection
 

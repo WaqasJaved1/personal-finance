@@ -6,10 +6,11 @@ import TransactionsPage from './pages/TransactionsPage';
 
 export default function App() {
   const inAdmin = useMatch('/admin/*') !== null;
+  const onDashboard = useMatch('/') !== null;
   return (
-    <main>
+    <main className={onDashboard ? 'dashboard-shell' : undefined}>
       <header className="page-header">
-        <div><p className="eyebrow">YOUR MONEY, AT A GLANCE</p><h1>Personal finance</h1></div>
+        <div><h1>Personal finance</h1></div>
         <div className="header-actions">
           <span className="local-badge">Local · Single user</span>
           {!inAdmin && <Link className="settings-link" to="/admin/transactions">Settings</Link>}
@@ -26,7 +27,6 @@ export default function App() {
         <Route path="*" element={<section className="panel"><h2>Page not found</h2><Link to="/">Go to Dashboard</Link></section>} />
       </Routes>
 
-      <footer>For local use only. Keep the backend and database private.</footer>
     </main>
   );
 }

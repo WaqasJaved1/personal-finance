@@ -55,9 +55,75 @@ function mockBackend(options: { accountStatus?: number; storedStatus?: number; r
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('finance workflow', () => {
+  it('shows monthly total expenditure, category bars and a planned-spending line using only stored data', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+    const fetchMock = mockBackend({ rows: [
+      { ...transaction, amount: '-3000', category: 'Housing' },
+      { ...transaction, amount: '-200', category: 'Grocery' },
+      { ...transaction, amount: '-50', category: null },
+      { ...transaction, amount: '-500', category: 'Transfers & savings' },
+      { ...transaction, amount: '100', category: 'Grocery' },
+      { ...transaction, amount: '-60', currency: 'EUR', category: 'Shopping' },
+    ] });
+    render(<App />, '/');
+    expect(screen.getByText('Loading expenditure...')).toBeTruthy();
+    const meter = await screen.findByRole('meter', { name: 'Monthly expenditure against plan' });
+    expect(meter.getAttribute('aria-valuenow')).toBe('8.12');
+    expect(meter.getAttribute('aria-valuetext')).toContain('NOK 3,250.00 spent of NOK 40,000.00 planned');
+    expect(screen.getByText('NOK 36,750.00')).toBeTruthy();
+    const chart = within(screen.getByRole('list', { name: 'Expenditure by category' }));
+    expect(chart.getByText('Housing')).toBeTruthy();
+    expect(chart.getByText('NOK 3,000.00')).toBeTruthy();
+    expect(chart.getByText('NOK 200.00')).toBeTruthy();
+    expect(chart.getByText('Uncategorized')).toBeTruthy();
+    expect(screen.getByText(/Non-NOK expense transactions excluded: EUR \(1\)/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/api/sparebank/transactions/stored', expect.objectContaining({ cache: 'no-store' }));
+  });
+
+  it('shows zero expenditure with an empty chart rather than inventing category data', async () => {
+    mockBackend({ rows: [] });
+    render(<App />, '/');
+    expect(await screen.findByText('No expenditure recorded this month')).toBeTruthy();
+    expect(screen.getByText('NOK 0.00')).toBeTruthy();
+    expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('0');
+    expect(screen.queryByRole('list', { name: 'Expenditure by category' })).toBeNull();
+  });
+
+  it('shows spending beyond the plan without overflowing the budget line', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+    mockBackend({ rows: [{ ...transaction, amount: '-60000', category: 'Housing' }] });
+    render(<App />, '/');
+    const meter = await screen.findByRole('meter');
+    expect(meter.getAttribute('aria-valuenow')).toBe('100');
+    expect(screen.getByText('150.0% of plan used')).toBeTruthy();
+    expect(screen.getByText(/over plan/).textContent).toContain('NOK 20,000.00');
+    expect((meter.firstElementChild as HTMLElement).style.width).toBe('100%');
+  });
+
+  it('shows dashboard load errors, supports retry and marks stale figures on a failed refresh', async () => {
+    const user = userEvent.setup();
+    const options = { storedStatus: 503, rows: [] };
+    mockBackend(options);
+    render(<App />, '/');
+    expect((await screen.findByRole('alert')).textContent).toContain('storage is unavailable');
+    expect(screen.queryByRole('meter')).toBeNull();
+    options.storedStatus = 200;
+    await user.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+    await screen.findByRole('meter');
+    expect(screen.queryByRole('alert')).toBeNull();
+    options.storedStatus = 503;
+    await user.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('may be out of date');
+    expect(screen.getByRole('meter')).toBeTruthy();
+  });
+
   it('selects an existing category while preserving free-text entry and sharing one choices request across rows', async () => {
     const user = userEvent.setup();
     const fetchMock = mockBackend({
@@ -110,14 +176,15 @@ describe('finance workflow', () => {
     expect(within(dropdown).getByRole('option', { name: 'Housing' })).toBeTruthy();
   });
 
-  it('starts on an empty dashboard and opens separate admin pages through Settings', async () => {
+  it('starts on the dashboard and opens separate admin pages through Settings', async () => {
     const user = userEvent.setup();
     const fetchMock = mockBackend();
     render(<App />, '/');
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Stored transactions' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Administration' })).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    await screen.findByRole('meter');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('link', { name: 'Settings' }));
     await screen.findByText('Synthetic purchase');
     expect(screen.getByRole('link', { name: 'Transactions' }).getAttribute('aria-current')).toBe('page');
@@ -131,7 +198,8 @@ describe('finance workflow', () => {
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'New category name' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Settings' })).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await screen.findByRole('meter');
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
   it.each(['/admin', '/admin/transactions'])('supports direct entry at %s', async (path) => {
@@ -155,9 +223,11 @@ describe('finance workflow', () => {
     const fetchMock = mockBackend();
     render(<App />, '/missing');
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('link', { name: 'Go to Dashboard' }));
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
-    expect(fetchMock).not.toHaveBeenCalled();
+    await screen.findByRole('meter');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('defaults to uncategorized transactions and restores all rows when the filter is cleared', async () => {
