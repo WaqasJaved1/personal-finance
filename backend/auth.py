@@ -21,6 +21,7 @@ CLIENT_ID = os.getenv("BANK_CLIENT_ID")
 CLIENT_SECRET = os.getenv("BANK_CLIENT_SECRET")
 REDIRECT_URI = os.getenv("BANK_REDIRECT_URI")
 FIN_INST = os.getenv("BANK_FIN_INST")
+FRONTEND_URL = os.getenv("FRONTEND_URL")
 
 TOKEN_URL = "https://api.sparebank1.no/oauth/token"
 # Access tokens are temporary; refresh tokens are encrypted in PostgreSQL.
@@ -29,6 +30,25 @@ access_token = None
 # Pending logins are process-local and expire after 10 minutes.
 OAUTH_STATE_TTL = 600
 pending_oauth_states: dict[str, tuple[str, float]] = {}
+
+
+def frontend_return_url():
+    if not FRONTEND_URL:
+        return None
+    url = urlparse(FRONTEND_URL)
+    if (
+        url.scheme != "http"
+        or url.hostname not in ("localhost", "127.0.0.1", "::1")
+        or url.username is not None
+        or url.password is not None
+        or url.path not in ("", "/")
+        or url.query
+        or url.fragment
+    ):
+        raise HTTPException(
+            status_code=500, detail="FRONTEND_URL must be a local HTTP app root"
+        )
+    return FRONTEND_URL
 
 
 @router.get("/callback")
@@ -70,14 +90,19 @@ async def auth_callback(
         "redirect_uri": REDIRECT_URI,
     }
 
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(
-            TOKEN_URL,
-            data=payload,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-        )
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(
+                TOKEN_URL,
+                data=payload,
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=502, detail="Could not connect to SpareBank 1"
+        ) from exc
 
     if response.is_error:
         raise HTTPException(
@@ -92,6 +117,13 @@ async def auth_callback(
     except token_store.TokenStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     access_token = new_access_token
+
+    return_url = frontend_return_url()
+    if return_url:
+        redirect = RedirectResponse(return_url, status_code=303)
+        redirect.delete_cookie("bank_oauth_session", path="/auth/callback")
+        redirect.headers["Cache-Control"] = "no-store"
+        return redirect
 
     return {
         "message": "Authentication successful!",
@@ -175,6 +207,7 @@ async def refresh_bank_token():
 
 @router.get("/login")
 async def login():
+    frontend_return_url()
     now = time.monotonic()
     for session, (_, expires_at) in list(pending_oauth_states.items()):
         if expires_at <= now:

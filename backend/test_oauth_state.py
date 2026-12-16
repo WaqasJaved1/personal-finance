@@ -32,6 +32,7 @@ class OAuthStateTests(unittest.TestCase):
             CLIENT_SECRET="secret",
             REDIRECT_URI="http://testserver/auth/callback",
             FIN_INST="bank",
+            FRONTEND_URL=None,
             access_token=None,
         )
         self.config.start()
@@ -214,6 +215,49 @@ class OAuthStateTests(unittest.TestCase):
                 "/auth/callback", params={"code": "code", "state": state}
             )
         self.assertEqual(response.status_code, 503)
+        self.assertIsNone(auth.access_token)
+
+    def test_local_frontend_redirect_only_after_successful_exchange(self):
+        with patch.object(auth, "FRONTEND_URL", "http://localhost:5173/"):
+            state, _ = self.login(self.client)
+            with patch.object(
+                auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+                return_value=httpx.Response(200, json={
+                    "access_token": "access", "refresh_token": "refresh"
+                }),
+            ):
+                response = self.client.get(
+                    "/auth/callback", params={"code": "code", "state": state},
+                    follow_redirects=False,
+                )
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "http://localhost:5173/")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertIn("Max-Age=0", response.headers["set-cookie"])
+        self.assertEqual(self.store.token, "refresh")
+        self.assertNotIn("access", response.headers["location"])
+
+    def test_frontend_configuration_cannot_redirect_to_remote_sites(self):
+        for url in ["https://example.com", "http://localhost.evil.com",
+                    "http://user@localhost:5173", "http://localhost:5173/?token=x"]:
+            with self.subTest(url=url), patch.object(auth, "FRONTEND_URL", url):
+                response = self.client.get("/auth/login", follow_redirects=False)
+                self.assertEqual(response.status_code, 500)
+        self.assertEqual(auth.pending_oauth_states, {})
+
+    def test_callback_failure_does_not_redirect_to_frontend(self):
+        with patch.object(auth, "FRONTEND_URL", "http://localhost:5173"):
+            state, _ = self.login(self.client)
+            with patch.object(
+                auth.httpx.AsyncClient, "post", new_callable=AsyncMock,
+                side_effect=httpx.ConnectError("unavailable"),
+            ):
+                response = self.client.get(
+                    "/auth/callback", params={"code": "code", "state": state},
+                    follow_redirects=False,
+                )
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("location", response.headers)
         self.assertIsNone(auth.access_token)
 
     def test_rejected_refresh_requires_login_without_erasing_stored_token(self):

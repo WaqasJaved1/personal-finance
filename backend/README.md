@@ -19,6 +19,26 @@ The token store is for one bank connection and the endpoints are not protected
 by application authentication. Keep the server local. Token expiry is not
 tracked yet; `/auth/refresh` can be used to refresh an expired access token.
 
+## Local frontend and OAuth return
+
+See the [React frontend](../frontend/README.md) for local setup and usage.
+Set `FRONTEND_URL=http://localhost:5173/` in `backend/.env` and restart the
+backend to redirect successful OAuth callbacks to the app. The value is a
+fixed local HTTP app root (localhost, 127.0.0.1 or ::1), not a request-supplied
+return URL. Leave it unset to preserve the existing JSON callback response.
+Errors still return backend errors, not success redirects.
+
+Keep the bank-registered `BANK_REDIRECT_URI` pointing to the backend's
+`/auth/callback`; use the same hostname for the app and callback so the
+browser sends the OAuth state cookie. The redirect happens only after token
+exchange and persistence; no bank tokens are sent to the frontend.
+The frontend checks `/sparebank/accounts` for usable bank access rather than
+assuming that returning from the bank means login succeeded. Only a 401
+signals that authorization is needed; database and upstream errors remain errors.
+Run locally with `./venv/bin/uvicorn main:app --host localhost --port 8000 --no-access-log`
+from this directory. Disable request URL logging in any other local proxy too:
+OAuth callback codes and account keys appear in query strings.
+
 ## Viewing transactions
 
 `GET /sparebank/transactions?account_key=...` fetches one account's transactions

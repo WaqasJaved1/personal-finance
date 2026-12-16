@@ -33,6 +33,7 @@ htmlcov/
 # Build and distribution
 build/
 dist/
+node_modules/
 *.egg-info/
 
 # Temporary files
