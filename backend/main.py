@@ -1,6 +1,7 @@
 import httpx
 from fastapi import FastAPI, HTTPException
 
+import accounts
 import auth
 
 
@@ -10,6 +11,7 @@ app = FastAPI(
     version="0.1.0",
 )
 app.include_router(auth.router)
+app.include_router(accounts.router)
 
 HELLO_WORLD_URL = "https://api.sparebank1.no/common/helloworld"
 
