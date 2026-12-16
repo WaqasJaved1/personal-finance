@@ -8,9 +8,7 @@ router = APIRouter(prefix="/sparebank")
 ACCOUNTS_URL = "https://api.sparebank1.no/personal/banking/accounts"
 
 
-@router.get("/accounts")
-async def list_accounts(response: Response):
-    """Return the bank's default list of accounts for the authenticated user."""
+async def fetch_accounts():
     access_token = await auth.get_access_token()
 
     try:
@@ -54,5 +52,12 @@ async def list_accounts(response: Response):
             status_code=502, detail="SpareBank 1 returned invalid account data"
         )
 
+    return data
+
+
+@router.get("/accounts")
+async def list_accounts(response: Response):
+    """Return the bank's default list of accounts for the authenticated user."""
+    data = await fetch_accounts()
     response.headers["Cache-Control"] = "no-store"
     return data

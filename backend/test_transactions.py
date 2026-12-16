@@ -117,5 +117,17 @@ class TransactionsTests(unittest.TestCase):
                 self.assertEqual(response.status_code, status)
 
 
+class TransactionBankRequestTests(unittest.IsolatedAsyncioTestCase):
+    async def test_optional_row_limit_is_sent_to_the_bank(self):
+        with patch.object(auth, "access_token", "test-token"), patch.object(
+            bank_transactions.httpx.AsyncClient, "get", new_callable=AsyncMock,
+            return_value=httpx.Response(200, json={"transactions": []}),
+        ) as get:
+            await bank_transactions.fetch_transactions(
+                "test-key", date(2026, 12, 1), date(2026, 12, 16), row_limit=10000
+            )
+        self.assertEqual(get.await_args.kwargs["params"]["rowLimit"], "10000")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,3 +32,26 @@ The endpoint requests both recent and historical transactions. The bank may
 report a partial response; the endpoint returns an error rather than presenting
 incomplete data as a successful response. Transaction IDs can change between
 sessions, so they cannot be used as durable identifiers for a future sync.
+
+## Syncing booked transactions
+
+`POST /sparebank/transactions/sync?account_key=...` manually syncs one account
+for the current month through today, using Norwegian time. It skips pending
+transactions and returns counts for inserted, matched, missing and skipped
+transactions. The bank's date filter uses transaction date; a transaction's
+booking date may differ.
+
+The backend assigns a UUID and matches booked transactions by account number,
+month, `nonUniqueId`, booking date, amount and currency. These fields are a
+best-effort match, not a bank-guaranteed identifier. Ambiguous matches stop the
+entire sync with HTTP 409; missing matching fields also stop it. A successful
+sync marks previously stored records absent from the bank response as
+`present = false` instead of deleting them. Changed matching fields create a
+new record and mark the previous one absent.
+
+The request asks the bank for up to 10,000 rows and stops at that limit.
+SpareBank 1 may impose other limits, so completeness cannot be guaranteed.
+The sync doesn't run automatically. Transaction data, including account and
+payment details, is stored in PostgreSQL **without application-level
+encryption**. Protect the database and backups, and keep the unauthenticated
+backend local.

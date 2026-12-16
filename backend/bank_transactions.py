@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Optional
 
 import httpx
 from fastapi import HTTPException
@@ -9,20 +10,25 @@ import auth
 TRANSACTIONS_URL = "https://api.sparebank1.no/personal/banking/transactions"
 
 
-async def fetch_transactions(account_key: str, from_date: date, to_date: date):
+async def fetch_transactions(
+    account_key: str, from_date: date, to_date: date, row_limit: Optional[int] = None
+):
     """Fetch transactions without storing or modifying them."""
     access_token = await auth.get_access_token()
 
+    params = {
+        "accountKey": account_key,
+        "fromDate": from_date.isoformat(),
+        "toDate": to_date.isoformat(),
+        "Transaction source": "ALL",
+    }
+    if row_limit is not None:
+        params["rowLimit"] = str(row_limit)
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.get(
                 TRANSACTIONS_URL,
-                params={
-                    "accountKey": account_key,
-                    "fromDate": from_date.isoformat(),
-                    "toDate": to_date.isoformat(),
-                    "Transaction source": "ALL",
-                },
+                params=params,
                 headers={
                     "Authorization": f"Bearer {access_token}",
                     "Accept": "application/vnd.sparebank1.v1+json; charset=utf-8",

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from bank_transactions import fetch_transactions
+from transaction_sync import sync_transactions
 
 
 router = APIRouter(prefix="/sparebank")
@@ -31,3 +32,17 @@ async def list_transactions(
     data = await fetch_transactions(account_key, start, end)
     response.headers["Cache-Control"] = "no-store"
     return data
+
+
+@router.post("/transactions/sync")
+async def sync_account_transactions(
+    response: Response,
+    account_key: str = Query(..., min_length=1),
+):
+    """Sync one account's booked transactions for this month in Norway."""
+    if not account_key.strip():
+        raise HTTPException(status_code=422, detail="Account key must not be blank")
+    today = datetime.now(ZoneInfo("Europe/Oslo")).date()
+    result = await sync_transactions(account_key, today)
+    response.headers["Cache-Control"] = "no-store"
+    return result
