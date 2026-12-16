@@ -14,6 +14,14 @@ p { line-height: 1.6; margin: 8px 0; }
 a { color: #146b53; }
 .page-header, .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .page-header { margin-bottom: 32px; }
+.header-actions { display: flex; align-items: center; gap: 14px; }
+.settings-link { font-size: 0.8rem; font-weight: 600; }
+.admin-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 26px; }
+.admin-nav a { padding: 9px 14px; border-radius: 7px; text-decoration: none; font-size: 0.86rem; }
+.admin-nav a.active { background: #1c6b50; color: #fff; }
+.admin-nav a[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.page-title { margin-bottom: 22px; }
+.dashboard-page { min-height: 55vh; }
 .eyebrow { color: #527366; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.17em; }
 .muted, footer { color: #62736d; font-size: 0.9rem; }
 .local-badge, .badge { font-size: 0.75rem; padding: 7px 12px; border-radius: 20px; white-space: nowrap; background: #edf1ee; color: #53675e; }

@@ -1,8 +1,14 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render as renderUI, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import type { RuleCategory, Transaction } from './api';
+
+function render(ui: ReactNode, path = '/admin/transactions') {
+  return renderUI(<MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>);
+}
 
 const transaction = {
   id: 'b1d5a5d6-efc2-4405-a589-aed2ce82a961',
@@ -31,6 +37,7 @@ function mockBackend(options: { accountStatus?: number; storedStatus?: number; r
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/sparebank/accounts') return respond(accounts, options.accountStatus ?? 200);
+    if (url === '/api/categories') return respond({ categories: [] });
     if (url === '/api/sparebank/transactions/stored') {
       return respond({ transactions: options.rows ?? [transaction] }, options.storedStatus ?? 200);
     }
@@ -51,6 +58,56 @@ afterEach(() => {
 });
 
 describe('finance workflow', () => {
+  it('starts on an empty dashboard and opens separate admin pages through Settings', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockBackend();
+    render(<App />, '/');
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Stored transactions' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Administration' })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    await screen.findByText('Synthetic purchase');
+    expect(screen.getByRole('link', { name: 'Transactions' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('textbox', { name: 'New category name' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Categories' }));
+    await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
+    expect(screen.getByRole('link', { name: 'Categories' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('region', { name: 'Stored transactions' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'SpareBank 1' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Dashboard' }));
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'New category name' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['/admin', '/admin/transactions'])('supports direct entry at %s', async (path) => {
+    mockBackend();
+    render(<App />, path);
+    await screen.findByText('Synthetic purchase');
+    expect(screen.getByRole('link', { name: 'Transactions' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('supports direct entry to Categories without displaying the transaction page', async () => {
+    mockBackend();
+    render(<App />, '/admin/categories');
+    await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
+    expect(screen.getByRole('textbox', { name: 'New category name' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Stored transactions' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Categories' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows a not-found page for unknown URLs without loading financial data', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockBackend();
+    render(<App />, '/missing');
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    await user.click(screen.getByRole('link', { name: 'Go to Dashboard' }));
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('filters only null categories locally and restores all rows when the filter is cleared', async () => {
     const user = userEvent.setup();
     const fetchMock = mockBackend({ rows: [
@@ -158,8 +215,6 @@ describe('finance workflow', () => {
       const fetchMock = mockRules();
       render(<App />);
       await screen.findByText('Synthetic purchase');
-      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
-      await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
       const stored = within(screen.getByRole('region', { name: 'Stored transactions' }));
       await user.type(stored.getByRole('textbox'), 'Housing');
       const keyword = stored.getByRole('textbox', { name: 'Review rule keyword' });
@@ -168,8 +223,10 @@ describe('finance workflow', () => {
       await user.clear(keyword);
       await user.type(keyword, ' Sirilia Boligsameie ');
       await user.click(stored.getByRole('button', { name: 'Save' }));
-      await screen.findByRole('textbox', { name: 'Edit keyword Sirilia Boligsameie in Housing' });
+      await screen.findByText('Category and rule saved');
       await waitFor(() => expect((stored.getByRole('textbox') as HTMLInputElement).value).toBe('Housing'));
+      await user.click(screen.getByRole('link', { name: 'Categories' }));
+      await screen.findByRole('textbox', { name: 'Edit keyword Sirilia Boligsameie in Housing' });
       expect(fetchMock).toHaveBeenCalledWith('/api/categories', expect.objectContaining({ method: 'POST', body: '{"name":"Housing"}' }));
       expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}/keywords`, expect.objectContaining({
         method: 'POST', body: '{"keyword":"Sirilia Boligsameie"}',
@@ -233,7 +290,7 @@ describe('finance workflow', () => {
       const fetchMock = mockRules();
       render(<App />);
       await screen.findByText('Synthetic purchase');
-      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
+      await user.click(screen.getByRole('link', { name: 'Categories' }));
       await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
       await user.type(screen.getByRole('textbox', { name: 'New category name' }), ' Grocery ');
       await user.click(screen.getByRole('button', { name: 'Create category' }));
@@ -248,8 +305,6 @@ describe('finance workflow', () => {
       await user.click(screen.getByRole('button', { name: 'Add keyword' }));
       await screen.findByRole('textbox', { name: 'Edit keyword kiwi in Grocery' });
       await waitFor(() => expect(storedCalls()).toBe(2));
-      const transactionInput = within(screen.getByRole('region', { name: 'Stored transactions' })).getByRole('textbox');
-      expect((transactionInput as HTMLInputElement).value).toBe('Grocery');
       expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}/keywords`, expect.objectContaining({
         method: 'POST', body: '{"keyword":"kiwi"}',
       }));
@@ -268,7 +323,6 @@ describe('finance workflow', () => {
       await user.type(name, 'Food');
       await user.click(screen.getByRole('button', { name: 'Rename' }));
       await screen.findByRole('region', { name: 'Rule category Food' });
-      expect((transactionInput as HTMLInputElement).value).toBe('Grocery');
       expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}`, expect.objectContaining({
         method: 'PATCH', body: '{"name":"Food"}',
       }));
@@ -287,7 +341,8 @@ describe('finance workflow', () => {
       expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}/keywords/${keywordId}`, expect.objectContaining({ method: 'DELETE' }));
       expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}`, expect.objectContaining({ method: 'DELETE' }));
       expect(storedCalls()).toBe(6);
-      expect((transactionInput as HTMLInputElement).value).toBe('Grocery');
+      await user.click(screen.getByRole('link', { name: 'Transactions' }));
+      expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Grocery');
     });
 
     it('shows loading and recoverable rule-list failures independently of stored transactions', async () => {
@@ -296,13 +351,15 @@ describe('finance workflow', () => {
       render(<App />);
       await screen.findByText('Synthetic purchase');
       fetchMock.mockImplementationOnce(async () => respond({}, 503));
-      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
+      await user.click(screen.getByRole('link', { name: 'Categories' }));
       expect((await screen.findByRole('alert')).textContent).toContain('storage is unavailable');
       expect((screen.getByRole('button', { name: 'Create category' }) as HTMLButtonElement).disabled).toBe(true);
-      expect(screen.getByText('Synthetic purchase')).toBeTruthy();
+      expect(screen.queryByText('Synthetic purchase')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Reload categories' }));
       await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
       expect(screen.queryByRole('alert')).toBeNull();
+      await user.click(screen.getByRole('link', { name: 'Transactions' }));
+      expect(screen.getByText('Synthetic purchase')).toBeTruthy();
     });
 
     it.each([
@@ -313,7 +370,7 @@ describe('finance workflow', () => {
       const user = userEvent.setup();
       const fetchMock = mockRules();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
+      await user.click(screen.getByRole('link', { name: 'Categories' }));
       await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
       const input = screen.getByRole('textbox', { name: 'New category name' });
       await user.type(input, 'Grocery');
@@ -331,7 +388,7 @@ describe('finance workflow', () => {
       const user = userEvent.setup();
       const fetchMock = mockRules();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
+      await user.click(screen.getByRole('link', { name: 'Categories' }));
       await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
       const input = screen.getByRole('textbox', { name: 'New category name' });
       await user.type(input, '   ');
@@ -342,9 +399,10 @@ describe('finance workflow', () => {
       fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
       await user.click(screen.getByRole('button', { name: 'Create category' }));
       expect(await screen.findByText('Saving rules...')).toBeTruthy();
-      for (const name of ['Create category', 'Hide categories', 'Sync this month', 'Reload stored transactions']) {
+      for (const name of ['Create category', 'Reload categories']) {
         expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
       }
+      expect(screen.getByRole('link', { name: 'Transactions' }).getAttribute('aria-disabled')).toBe('true');
       finish(respond({ id: ruleCategoryId, name: 'Grocery', keywords: [] }, 201));
       await screen.findByRole('region', { name: 'Rule category Grocery' });
     });
@@ -360,13 +418,13 @@ describe('finance workflow', () => {
       });
       render(<App />);
       await screen.findByText('Synthetic purchase');
-      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
+      await user.click(screen.getByRole('link', { name: 'Categories' }));
       await screen.findByRole('region', { name: 'Rule category Grocery' });
       failRefresh = true;
       await user.type(screen.getByRole('textbox', { name: 'New keyword for Grocery' }), 'kiwi');
       await user.click(screen.getByRole('button', { name: 'Add keyword' }));
       await screen.findByRole('textbox', { name: 'Edit keyword kiwi in Grocery' });
-      expect((await screen.findByRole('alert')).textContent).toContain('previously loaded data');
+      expect((await screen.findByRole('alert')).textContent).toContain('Stored transactions may be out of date');
       expect((screen.getByRole('textbox', { name: 'New keyword for Grocery' }) as HTMLInputElement).value).toBe('');
     });
   });

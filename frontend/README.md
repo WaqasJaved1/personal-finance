@@ -22,9 +22,23 @@ The app does not store tokens, transactions or categories in browser storage,
 log financial data, or load third-party assets. Do not expose either server
 or the database to a public network: the APIs are not application-authenticated.
 
+## Pages and navigation
+
+- `/` opens the empty **Dashboard**. It does not load financial data.
+- The small **Settings** link opens `/admin/transactions`.
+- **Transactions** contains the bank connection, manual sync and stored list.
+- **Categories** at `/admin/categories` contains category and keyword management.
+- Admin navigation switches between these pages or returns to Dashboard.
+  `/admin` redirects to Transactions. Unknown paths show a not-found page.
+
+The app uses React Router with browser history. Direct links and reloads work
+with the Vite dev server. Static hosting must serve `index.html` for frontend
+routes while forwarding `/api/*` to the backend. The admin area is an
+organizational separation, not an authentication or authorization mechanism.
+
 ## Bank connection
 
-There is no login-status endpoint. The app requests accounts on startup and
+There is no login-status endpoint. The app requests accounts when entering admin and
 when **Check connection** is clicked. Only HTTP 401 means authorization is
 needed; other failures are shown as errors, not a disconnected state.
 Stored transactions load independently, even without bank access.
@@ -35,7 +49,8 @@ The existing state cookie has `/auth/callback` scope and is sent to the
 backend callback on the same host. After the backend validates state,
 exchanges the code and stores the refresh token, it redirects to the fixed
 `FRONTEND_URL`. No tokens or OAuth codes are passed to the frontend.
-The app checks accounts again on return.
+The OAuth return URL remains the Dashboard. Open Settings then Transactions to
+check the bank connection again after returning.
 
 If `FRONTEND_URL` is unset, the callback retains its original JSON response.
 On cancellation or callback failure, return to the app with browser history
@@ -60,15 +75,16 @@ are not redirected as successful logins.
   Review or edit the keyword prefilled from the full transaction description
   before saving (1–100 characters). Uncheck it to save only the transaction
   label. Saving reuses an existing case-insensitive category/keyword or creates
-  the missing entries, then refreshes transactions and any open rule manager.
+  the missing entries, then refreshes transactions. Categories reload when
+  their page is opened.
   Clearing a label never creates a rule. If the label saves but rule creation
-  fails, an explicit error explains how to retry via Manage categories.
+  fails, an explicit error explains how to retry on the Categories page.
 - Amounts remain decimal strings and are displayed without floating-point
   conversion or rounding.
 
 ## Category rules
 
-Open **Manage categories** to create, rename or delete rule categories and
+Open **Settings**, then **Categories** to create, rename or delete rule categories and
 add, edit or delete their keywords. Deletions require confirmation. Names
 and keywords are trimmed, required and limited to 100 characters. Category
 names are case-insensitively unique; keywords are unique within each category.
@@ -86,19 +102,21 @@ See [matching behavior and endpoints](../backend/README.md#automatic-category-ru
 
 ## Frontend structure
 
-- [App](./src/App.tsx) composes the page and coordinates initial loading,
-  transaction refreshes and shared busy state.
+- [App](./src/App.tsx) defines routes and the shared page shell.
+- [Pages](./src/pages/) compose Dashboard, Transactions and Categories.
+- [Admin layout](./src/layouts/AdminLayout.tsx) owns admin navigation, initial
+  loading, transaction refreshes and shared busy state across its pages.
 - [Bank](./src/features/bank/) owns connection checks, account selection and
   manual sync. Its hook manages requests and state; its panel renders the UI.
 - [Transactions](./src/features/transactions/) owns stored-data loading,
   category persistence, the transaction table and per-row category drafts.
-- [Categories](./src/features/categories/) owns rule management and its
-  expandable panel. Rule changes request a transaction refresh through a callback.
+- [Categories](./src/features/categories/) owns rule management. Rule changes
+  request a transaction refresh through a callback.
 - [API client](./src/api.ts) owns HTTP calls, response validation and safe error
   messages. Feature modules do not call each other's backend operations.
 
 Keep feature-specific state within its module and cross-feature coordination in
-App. The existing [workflow tests](./src/App.test.tsx) exercise the composed UI
+the admin layout. The existing [workflow tests](./src/App.test.tsx) exercise the routed UI
 without depending on internal hook or module layout.
 
 ## Validation

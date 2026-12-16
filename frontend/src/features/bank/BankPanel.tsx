@@ -36,7 +36,7 @@ export default function BankPanel({ bank, disabled }: {
       {bank.state !== 'connected' && <p className="hint">
         Authorization opens the bank in this tab. After success, the configured backend returns you here.
         If you see JSON or cancel login, return to <a href="/">this app</a> using your browser history or open
-        {' '}<strong>http://localhost:5173</strong> again, then check the connection. Tokens stay on the backend.
+        {' '}<strong>http://localhost:5173</strong> again, open Settings then Transactions, and check the connection. Tokens stay on the backend.
       </p>}
       {bank.syncError && <p className="error" role="alert">{bank.syncError}</p>}
       {bank.syncResult && <div className="sync-result" role="status">

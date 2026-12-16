@@ -32,7 +32,7 @@ export function useStoredTransactions() {
         try {
           await ensureCategoryRule(savedCategory, keyword);
         } catch (failure) {
-          const message = `The transaction category was saved, but its rule could not be saved. ${errorMessage(failure)} Use Manage categories to add or retry the keyword.`;
+          const message = `The transaction category was saved, but its rule could not be saved. ${errorMessage(failure)} Open Categories in the admin area to add or retry the keyword.`;
           setError(message);
           throw new ApiError(failure instanceof ApiError ? failure.status : 0, message);
         } finally {
