@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import type { RuleCategory } from './api';
+import type { RuleCategory, Transaction } from './api';
 
 const transaction = {
   id: 'b1d5a5d6-efc2-4405-a589-aed2ce82a961',
@@ -27,7 +27,7 @@ function respond(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status });
 }
 
-function mockBackend(options: { accountStatus?: number; storedStatus?: number; rows?: typeof transaction[]; syncStatus?: number; patchStatus?: number } = {}) {
+function mockBackend(options: { accountStatus?: number; storedStatus?: number; rows?: Transaction[]; syncStatus?: number; patchStatus?: number } = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/sparebank/accounts') return respond(accounts, options.accountStatus ?? 200);
@@ -51,6 +51,52 @@ afterEach(() => {
 });
 
 describe('finance workflow', () => {
+  it('filters only null categories locally and restores all rows when the filter is cleared', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockBackend({ rows: [
+      transaction,
+      { ...transaction, id: 'a1d5a5d6-efc2-4405-a589-aed2ce82a961', description: 'Categorized purchase', category: 'Groceries' },
+      { ...transaction, id: 'e1d5a5d6-efc2-4405-a589-aed2ce82a961', description: 'Literal label purchase', category: 'Uncategorized' },
+    ] });
+    render(<App />);
+    await screen.findByText('Synthetic purchase');
+    expect(screen.getByText('Categorized purchase')).toBeTruthy();
+    expect(screen.getByText('Literal label purchase')).toBeTruthy();
+    const filter = screen.getByRole('combobox', { name: 'View transactions' });
+    await user.selectOptions(filter, 'uncategorized');
+    expect(screen.getByText('Synthetic purchase')).toBeTruthy();
+    expect(screen.queryByText('Categorized purchase')).toBeNull();
+    expect(screen.queryByText('Literal label purchase')).toBeNull();
+    await user.selectOptions(filter, 'all');
+    expect(screen.getByText('Categorized purchase')).toBeTruthy();
+    expect(screen.getByText('Literal label purchase')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('updates the filtered list after saving or clearing categories and preserves the filter on reload', async () => {
+    const user = userEvent.setup();
+    mockBackend();
+    render(<App />);
+    await screen.findByText('Synthetic purchase');
+    const filter = screen.getByRole('combobox', { name: 'View transactions' });
+    await user.selectOptions(filter, 'uncategorized');
+    await user.type(screen.getByRole('textbox'), 'Groceries');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('No uncategorized transactions');
+    expect(screen.queryByText('No stored transactions yet')).toBeNull();
+    expect(screen.queryByText('Synthetic purchase')).toBeNull();
+    await user.selectOptions(filter, 'all');
+    expect(screen.getByText('Synthetic purchase')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await screen.findByText('Category saved');
+    await user.selectOptions(filter, 'uncategorized');
+    expect(screen.getByText('Synthetic purchase')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Reload stored transactions' }));
+    await waitFor(() => expect((filter as HTMLSelectElement).disabled).toBe(false));
+    expect((filter as HTMLSelectElement).value).toBe('uncategorized');
+    expect(screen.getByText('Synthetic purchase')).toBeTruthy();
+  });
+
   it('shows loading and empty states without syncing automatically', async () => {
     const fetchMock = mockBackend({ rows: [] });
     render(<App />);

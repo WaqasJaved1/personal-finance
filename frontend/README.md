@@ -50,6 +50,9 @@ are not redirected as successful logins.
   then reloads stored rows. A 409 reports ambiguity and no saved changes.
 - The stored list shows **all accounts**, independently of the sync selector.
   Reload fetches only the database; it never triggers a bank sync.
+- **View transactions** defaults to All transactions. Select Uncategorized only
+  to show rows whose category is `null`. Filtering is local, stays selected on
+  reload and updates after category changes; it does not trigger a bank sync.
 - Categories are free text, trimmed on save, maximum 100 characters.
   Clear or save an empty field to send `null` (Uncategorized). Failed saves
   retain the draft and display an error. Category requests use database UUIDs.

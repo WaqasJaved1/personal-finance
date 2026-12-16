@@ -40,6 +40,8 @@ input:disabled, select:disabled { background: #f4f6f4; }
 .empty { text-align: center; padding: 50px 16px; color: #62736d; border: 1px dashed #d5dfd8; border-radius: 8px; }
 .empty h3 { color: #345546; font-size: 1rem; }
 .table-scroll { overflow-x: auto; }
+.transaction-filter { max-width: 240px; margin-bottom: 18px; }
+.transaction-filter select { margin-top: 7px; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.86rem; }
 th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: #64766c; background: #f6f9f7; padding: 13px 12px; }
 td { padding: 18px 12px; border-bottom: 1px solid #edf1ee; vertical-align: top; }
