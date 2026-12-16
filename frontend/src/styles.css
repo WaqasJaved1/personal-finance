@@ -53,6 +53,9 @@ td.amount { font-weight: 600; }
 .amount span { font-weight: 400; color: #62736d; font-size: 0.75rem; }
 .income { color: #196948; }
 .category-editor { width: 220px; }
+.rule-preview { margin-top: 12px; padding: 10px; background: #f5f8f6; border-radius: 7px; }
+.checkbox-label { display: flex; align-items: center; gap: 8px; }
+.checkbox-label input { width: auto; min-height: auto; }
 .category-actions { display: flex; gap: 6px; margin-top: 7px; }
 button.small { min-height: 32px; padding: 5px 12px; font-size: 0.75rem; }
 .row-error, .saved { font-size: 0.75rem; }

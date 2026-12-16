@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import CategoryManager from './CategoryManager';
 
-export default function CategoryRulesPanel({ disabled, saving, onBusyChange, onRulesChanged }: {
+export default function CategoryRulesPanel({ disabled, saving, revision, onBusyChange, onRulesChanged }: {
   disabled: boolean;
   saving: boolean;
+  revision: number;
   onBusyChange: (busy: boolean) => void;
   onRulesChanged: () => Promise<void>;
 }) {
@@ -18,7 +19,7 @@ export default function CategoryRulesPanel({ disabled, saving, onBusyChange, onR
           {expanded ? 'Hide categories' : 'Manage categories'}
         </button>
       </div>
-      {expanded && <div id="category-management"><CategoryManager disabled={disabled}
+      {expanded && <div id="category-management"><CategoryManager disabled={disabled} revision={revision}
         onBusyChange={onBusyChange} onRulesChanged={onRulesChanged} /></div>}
     </section>
   );

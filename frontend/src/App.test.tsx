@@ -81,6 +81,7 @@ describe('finance workflow', () => {
     const filter = screen.getByRole('combobox', { name: 'View transactions' });
     await user.selectOptions(filter, 'uncategorized');
     await user.type(screen.getByRole('textbox'), 'Groceries');
+    await user.click(screen.getByRole('checkbox', { name: 'Create matching rule' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('No uncategorized transactions');
     expect(screen.queryByText('No stored transactions yet')).toBeNull();
@@ -152,6 +153,81 @@ describe('finance workflow', () => {
   }
 
   describe('category rule management', () => {
+    it('reviews an editable transaction keyword before creating the missing category and rule', async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockRules();
+      render(<App />);
+      await screen.findByText('Synthetic purchase');
+      await user.click(screen.getByRole('button', { name: 'Manage categories' }));
+      await screen.findByText('No rule categories yet. Create a category, then add a keyword.');
+      const stored = within(screen.getByRole('region', { name: 'Stored transactions' }));
+      await user.type(stored.getByRole('textbox'), 'Housing');
+      const keyword = stored.getByRole('textbox', { name: 'Review rule keyword' });
+      expect((keyword as HTMLInputElement).value).toBe('Synthetic purchase');
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+      await user.clear(keyword);
+      await user.type(keyword, ' Sirilia Boligsameie ');
+      await user.click(stored.getByRole('button', { name: 'Save' }));
+      await screen.findByRole('textbox', { name: 'Edit keyword Sirilia Boligsameie in Housing' });
+      await waitFor(() => expect((stored.getByRole('textbox') as HTMLInputElement).value).toBe('Housing'));
+      expect(fetchMock).toHaveBeenCalledWith('/api/categories', expect.objectContaining({ method: 'POST', body: '{"name":"Housing"}' }));
+      expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}/keywords`, expect.objectContaining({
+        method: 'POST', body: '{"keyword":"Sirilia Boligsameie"}',
+      }));
+      const labelIndex = fetchMock.mock.calls.findIndex(([url]) => String(url).endsWith('/category'));
+      const ruleIndex = fetchMock.mock.calls.findIndex(([url, init]) => String(url).endsWith('/keywords') && init?.method === 'POST');
+      expect(labelIndex).toBeLessThan(ruleIndex);
+    });
+
+    it('reuses an existing case-insensitive category and keyword without duplicate writes', async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockRules([{
+        id: ruleCategoryId, name: 'Housing', keywords: [{ id: keywordId, keyword: 'SYNTHETIC PURCHASE' }],
+      }]);
+      render(<App />);
+      await screen.findByText('Synthetic purchase');
+      await user.type(screen.getByRole('textbox'), 'housing');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/api/sparebank/transactions/stored')).toHaveLength(2));
+      expect(fetchMock).toHaveBeenCalledWith('/api/categories', expect.anything());
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+    });
+
+    it('reports a saved label separately from a failed rule even when the filtered row disappears', async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockRules();
+      const fallback = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => {
+        if (input === `/api/categories/${ruleCategoryId}/keywords` && init?.method === 'POST') {
+          return Promise.resolve(respond({}, 503));
+        }
+        return fallback(input, init);
+      });
+      render(<App />);
+      await screen.findByText('Synthetic purchase');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'uncategorized');
+      await user.type(screen.getByRole('textbox'), 'Housing');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('category was saved, but its rule could not be saved');
+      expect(screen.queryByText('Synthetic purchase')).toBeNull();
+      expect(screen.queryByText('Category saved')).toBeNull();
+      await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'all');
+      expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Housing');
+    });
+
+    it('requires a reviewed keyword when the description is missing, or permits a label-only save', async () => {
+      const user = userEvent.setup();
+      const fetchMock = mockBackend({ rows: [{ ...transaction, description: null }] });
+      render(<App />);
+      const category = await screen.findByRole('textbox');
+      await user.type(category, 'Housing');
+      expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+      await user.click(screen.getByRole('checkbox', { name: 'Create matching rule' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Category saved');
+      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/categories'))).toBe(false);
+    });
+
     it('creates, renames and deletes categories and keywords, refreshing transactions after rule changes', async () => {
       const user = userEvent.setup();
       const fetchMock = mockRules();
@@ -359,6 +435,7 @@ describe('finance workflow', () => {
     const row = screen.getByText('Synthetic purchase').closest('tr')!;
     const input = within(row).getByRole('textbox');
     await user.type(input, '  Groceries  ');
+    await user.click(screen.getByRole('checkbox', { name: 'Create matching rule' }));
     await user.click(within(row).getByRole('button', { name: 'Save' }));
     await screen.findByText('Category saved');
     expect(fetchMock).toHaveBeenLastCalledWith(
@@ -380,6 +457,7 @@ describe('finance workflow', () => {
     render(<App />);
     const input = await screen.findByRole('textbox');
     await user.type(input, 'Travel');
+    await user.click(screen.getByRole('checkbox', { name: 'Create matching rule' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toContain('storage is unavailable');
     expect((input as HTMLInputElement).value).toBe('Travel');

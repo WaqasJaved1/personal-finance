@@ -30,7 +30,7 @@ export default function App() {
       </header>
 
       <BankPanel bank={bank} disabled={busy} />
-      <CategoryRulesPanel disabled={busy} saving={savingRules}
+      <CategoryRulesPanel disabled={busy} saving={savingRules} revision={stored.rulesRevision}
         onBusyChange={setSavingRules} onRulesChanged={stored.reload} />
       <TransactionsPanel stored={stored} disabled={busy} />
 

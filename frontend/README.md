@@ -56,6 +56,13 @@ are not redirected as successful logins.
 - Categories are free text, trimmed on save, maximum 100 characters.
   Clear or save an empty field to send `null` (Uncategorized). Failed saves
   retain the draft and display an error. Category requests use database UUIDs.
+- When assigning a category, **Create matching rule** is checked by default.
+  Review or edit the keyword prefilled from the full transaction description
+  before saving (1–100 characters). Uncheck it to save only the transaction
+  label. Saving reuses an existing case-insensitive category/keyword or creates
+  the missing entries, then refreshes transactions and any open rule manager.
+  Clearing a label never creates a rule. If the label saves but rule creation
+  fails, an explicit error explains how to retry via Manage categories.
 - Amounts remain decimal strings and are displayed without floating-point
   conversion or rounding.
 
@@ -73,8 +80,8 @@ uncategorized. Keyword changes, category renames/deletions and sync apply rules
 to all stored uncategorized transactions, across all accounts and including
 missing records. The app reloads stored transactions after rule changes.
 Existing non-null labels are preserved: renaming/deleting a rule category does
-not rename/clear transaction labels. Manual free-text labels do not create
-rule categories. Clearing a transaction label does not immediately reapply rules.
+not rename/clear transaction labels. Label-only edits do not create rule
+categories. Clearing a transaction label does not immediately reapply rules.
 See [matching behavior and endpoints](../backend/README.md#automatic-category-rules).
 
 ## Frontend structure

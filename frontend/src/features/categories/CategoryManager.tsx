@@ -31,8 +31,9 @@ function RuleForm({ label, initial = '', button, disabled, clearOnSave = false, 
 
 type DeleteTarget = { categoryId: string; keywordId?: string; label: string };
 
-export default function CategoryManager({ disabled, onBusyChange, onRulesChanged }: {
+export default function CategoryManager({ disabled, revision, onBusyChange, onRulesChanged }: {
   disabled: boolean;
+  revision: number;
   onBusyChange: (busy: boolean) => void;
   onRulesChanged: () => Promise<void>;
 }) {
@@ -61,7 +62,7 @@ export default function CategoryManager({ disabled, onBusyChange, onRulesChanged
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [revision]);
 
   async function mutate(action: () => Promise<void>, success: string, appliesRules = true): Promise<boolean> {
     setSaving(true);
@@ -90,7 +91,8 @@ export default function CategoryManager({ disabled, onBusyChange, onRulesChanged
     <p className="hint">Keyword changes, category renames/deletions and sync apply rules to all stored uncategorized
       transactions across all accounts, including missing records. Existing assignments are preserved.
       Renaming or deleting a rule category does not change existing transaction labels.
-      Manual free-text labels do not create rules. Clearing a label leaves it uncategorized until rules next run.</p>
+      Transaction category edits offer a reviewed keyword rule by default; uncheck Create matching rule to save only a label.
+      Clearing a label leaves it uncategorized until rules next run.</p>
     <button className="subtle" disabled={disabled || saving || loading} onClick={() => void load()}>Reload categories</button>
     {loading && <p role="status">Loading categories...</p>}
     {loadError && <p className="error" role="alert">{loadError} Previously loaded rules may be out of date.</p>}
