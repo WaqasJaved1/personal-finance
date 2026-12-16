@@ -1,0 +1,33 @@
+import CategoryEditor from './CategoryEditor';
+import type { useStoredTransactions } from './useStoredTransactions';
+
+export default function TransactionsPanel({ stored, disabled }: {
+  stored: ReturnType<typeof useStoredTransactions>;
+  disabled: boolean;
+}) {
+  return (
+    <section className="panel" aria-labelledby="transactions-heading" aria-busy={stored.loading}>
+      <div className="section-heading">
+        <div><h2 id="transactions-heading">Stored transactions</h2><p className="muted">All accounts · Currently present synced transactions</p></div>
+        <button className="subtle" disabled={disabled} onClick={() => void stored.reload()}>Reload stored transactions</button>
+      </div>
+      {stored.loading && <p role="status">Loading stored transactions…</p>}
+      {stored.error && <div className="error" role="alert">{stored.error}
+        {stored.transactions.length > 0 && <p>Showing previously loaded data; it may be out of date.</p>}</div>}
+      {!stored.loading && !stored.error && stored.transactions.length === 0 &&
+        <div className="empty"><h3>No stored transactions yet</h3><p>Connect your bank, choose an account and sync this month to get started.</p></div>}
+      {stored.transactions.length > 0 && <div className="table-scroll"><table>
+        <caption className="sr-only">Stored transactions and editable free-text categories</caption>
+        <thead><tr><th scope="col">Date</th><th scope="col">Transaction / account</th><th scope="col" className="amount">Amount</th><th scope="col">Category</th></tr></thead>
+        <tbody>{stored.transactions.map((transaction) => <tr key={transaction.id}>
+          <td className="date">{transaction.booking_date}</td>
+          <td><span className="description">{transaction.description || 'No description'}</span>
+            <span className="account-detail">{transaction.account_name || 'Account'} · {transaction.account_number}</span></td>
+          <td className={`amount ${transaction.amount.startsWith('-') ? '' : 'income'}`}>{transaction.amount} <span>{transaction.currency}</span></td>
+          <td><CategoryEditor transaction={transaction} disabled={disabled} saving={stored.savingId === transaction.id} onSave={stored.saveCategory} /></td>
+        </tr>)}</tbody>
+      </table></div>}
+      <p className="hint">Categories are free text (up to 100 characters). Save a blank category or use Clear for Uncategorized. Stored data stays available without a bank connection.</p>
+    </section>
+  );
+}

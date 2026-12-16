@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   createRuleCategory, deleteKeyword, deleteRuleCategory, errorMessage, getCategories,
   renameRuleCategory, saveKeyword, type RuleCategory,
-} from './api';
+} from '../../api';
 
 function RuleForm({ label, initial = '', button, disabled, clearOnSave = false, onSave }: {
   label: string;

@@ -74,6 +74,23 @@ not rename/clear transaction labels. Manual free-text labels do not create
 rule categories. Clearing a transaction label does not immediately reapply rules.
 See [matching behavior and endpoints](../backend/README.md#automatic-category-rules).
 
+## Frontend structure
+
+- [App](./src/App.tsx) composes the page and coordinates initial loading,
+  transaction refreshes and shared busy state.
+- [Bank](./src/features/bank/) owns connection checks, account selection and
+  manual sync. Its hook manages requests and state; its panel renders the UI.
+- [Transactions](./src/features/transactions/) owns stored-data loading,
+  category persistence, the transaction table and per-row category drafts.
+- [Categories](./src/features/categories/) owns rule management and its
+  expandable panel. Rule changes request a transaction refresh through a callback.
+- [API client](./src/api.ts) owns HTTP calls, response validation and safe error
+  messages. Feature modules do not call each other's backend operations.
+
+Keep feature-specific state within its module and cross-feature coordination in
+App. The existing [workflow tests](./src/App.test.tsx) exercise the composed UI
+without depending on internal hook or module layout.
+
 ## Validation
 
 ```sh
