@@ -88,4 +88,42 @@ Categories are free text, and `null` means Uncategorized.
 The backend adds the nullable column automatically on the first transaction
 store access. The database user must own the existing table to alter it.
 Categories are retained when a transaction matches during sync. If matching
-fields change and sync creates a new record, its category starts as null.
+fields change and sync creates a new record, it may be categorized by a rule.
+
+## Automatic category rules
+
+Manage categories and their keywords with these JSON endpoints:
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/categories` | — |
+| POST | `/categories` | `{"name": "Grocery"}` |
+| PATCH | `/categories/{category_id}` | `{"name": "Food"}` |
+| DELETE | `/categories/{category_id}` | — |
+| POST | `/categories/{category_id}/keywords` | `{"keyword": "kiwi"}` |
+| PATCH | `/categories/{category_id}/keywords/{keyword_id}` | `{"keyword": "rema"}` |
+| DELETE | `/categories/{category_id}/keywords/{keyword_id}` | — |
+
+`GET /categories` returns `{"categories": [{"id": "...", "name": "Grocery",
+"keywords": [{"id": "...", "keyword": "kiwi"}]}]}`. IDs are UUIDs. Names
+and keywords are trimmed and must contain 1–100 characters. Category names
+are case-insensitively unique; keywords are unique within each category.
+The same keyword can be used in different categories. Duplicates return 409,
+missing IDs return 404, and invalid input returns 422.
+
+Keywords match case-insensitive substrings in the bank transaction's
+`description`, `cleanedDescription`, or `merchant.name`. Multiple matches in
+the same category are fine. If rules from different categories match, the
+transaction stays uncategorized.
+
+Adding, editing, or deleting a keyword, renaming or deleting a category, and
+running a sync apply the current rules to **all stored uncategorized**
+transactions, including other accounts and records no longer present at the
+bank. Existing non-null categories, whether assigned manually or by a rule,
+are never changed by these operations. Clearing a category leaves it uncategorized
+until rules are next applied. Renaming or deleting a category does not rename
+or clear existing transaction labels; deleting it also deletes its keywords.
+
+These are separate from free-text transaction categories: a manually assigned
+category does not automatically create a rule category. The backend creates
+the rule tables on first use; the database user needs table-creation permissions.

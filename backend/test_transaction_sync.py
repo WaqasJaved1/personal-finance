@@ -96,21 +96,48 @@ class ConnectionLease:
             await self.connection.commit()
 
 
+async def create_temporary_category_tables(connection):
+    await connection.execute(
+        """
+        CREATE TEMPORARY TABLE spending_categories (
+            id UUID PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE
+        )
+        """
+    )
+    await connection.execute(
+        """
+        CREATE TEMPORARY TABLE category_keywords (
+            id UUID PRIMARY KEY,
+            category_id UUID NOT NULL REFERENCES spending_categories(id) ON DELETE CASCADE,
+            keyword TEXT NOT NULL,
+            normalized_keyword TEXT NOT NULL,
+            UNIQUE (category_id, normalized_keyword)
+        )
+        """
+    )
+
+
+async def create_temporary_transaction_table(connection):
+    await connection.execute(
+        """
+        CREATE TEMPORARY TABLE bank_transactions (
+            id UUID PRIMARY KEY, account_number TEXT NOT NULL, period_start DATE NOT NULL,
+            non_unique_id TEXT NOT NULL, booking_date DATE NOT NULL, amount NUMERIC NOT NULL,
+            currency TEXT NOT NULL, data JSONB NOT NULL, present BOOLEAN NOT NULL DEFAULT TRUE,
+            synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (account_number, period_start, non_unique_id, booking_date, amount, currency)
+        )
+        """
+    )
+
+
 @unittest.skipUnless(os.getenv("RUN_POSTGRES_TESTS") == "1", "PostgreSQL test not requested")
 class SyncPostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.connection = await psycopg.AsyncConnection.connect(os.environ["DATABASE_URL"])
-        await self.connection.execute(
-            """
-            CREATE TEMPORARY TABLE bank_transactions (
-                id UUID PRIMARY KEY, account_number TEXT NOT NULL, period_start DATE NOT NULL,
-                non_unique_id TEXT NOT NULL, booking_date DATE NOT NULL, amount NUMERIC NOT NULL,
-                currency TEXT NOT NULL, data JSONB NOT NULL, present BOOLEAN NOT NULL DEFAULT TRUE,
-                synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                UNIQUE (account_number, period_start, non_unique_id, booking_date, amount, currency)
-            )
-            """
-        )
+        await self.connection.execute("SET search_path TO pg_temp")
+        await create_temporary_transaction_table(self.connection)
+        await create_temporary_category_tables(self.connection)
         await self.connection.commit()
         self.addAsyncCleanup(self.connection.close)
 

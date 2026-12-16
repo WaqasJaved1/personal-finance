@@ -75,6 +75,7 @@ class CategoryEndpointTests(unittest.TestCase):
 class CategoryPostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.connection = await psycopg.AsyncConnection.connect(os.environ["DATABASE_URL"])
+        await self.connection.execute("SET search_path TO pg_temp")
         await self.connection.execute(
             """
             CREATE TEMPORARY TABLE bank_transactions (

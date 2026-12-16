@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 import accounts
 import bank_transactions
+import category_rules
 from transaction_store import open_transaction_store
 
 
@@ -128,6 +129,8 @@ async def sync_transactions(account_key: str, today: date):
                 (uuid4(), account_number, start, reference, booking_date,
                  amount, currency, Jsonb(transaction)),
             )
+        await category_rules.ensure_category_tables(connection)
+        await category_rules.apply_rules_to_uncategorized(connection)
         inserted = sum(1 for key, _ in booked if key not in existing_keys)
         return {
             "from_date": start.isoformat(),
