@@ -46,7 +46,7 @@ error; it does not claim success.
 - `/auth/*` is proxied without rewriting, including the bank callback.
   The OAuth cookie's `/auth/callback` path is preserved. Tokens never reach
   the frontend; successful callbacks return to the Dashboard.
-- Nginx is published only on **127.0.0.1:8080**. The backend has no host port.
+- By default, Nginx is published only on **127.0.0.1:8080**. The backend has no host port.
   PostgreSQL retains its existing localhost-only port for local development.
 - Both app containers run as non-root users. Secrets are supplied only at
   runtime; allowlisted build contexts exclude environment files, financial
@@ -60,6 +60,43 @@ error; it does not claim success.
 
 This is a local deployment, not a public hosting configuration. No TLS, login
 gateway, remote publishing or registry uploads are added.
+
+### Trusted-LAN access (optional)
+
+To access the app from other devices on your trusted home network, add this Mac's
+current LAN IPv4 address to the root `.env`, for example:
+
+```dotenv
+LAN_BIND_ADDRESS=192.168.1.50
+```
+
+Then run:
+
+```sh
+bash scripts/deploy.sh --lan
+```
+
+The optional [compose.lan.yaml](./compose.lan.yaml) overlay adds that specific
+address on port 8080 while preserving localhost access. Other devices open
+`http://<LAN_BIND_ADDRESS>:8080`; the backend and database are not published on
+the LAN. No wildcard `0.0.0.0` binding is added.
+
+Complete bank authorization on the hosting Mac at **http://localhost:8080**.
+The registered bank callback and frontend return URL remain localhost-only.
+Once connected, other devices can view/manage stored data and manually sync
+using the backend's existing bank connection; do not start bank login from them.
+
+The app still has no authentication or HTTPS. Any device able to reach this
+address can read or modify financial data. Use only a trusted network, do not
+enable router port forwarding, and use firewall restrictions if needed. Guest
+Wi-Fi isolation or the Mac firewall may prevent other devices from connecting.
+
+The IP can change unless your router reserves it for this Mac. Update
+`LAN_BIND_ADDRESS` and redeploy if it changes. Binding an IP is not a Wi-Fi-name
+restriction: another network could assign the same address.
+
+Use `--lan` for subsequent LAN deployments. Running `bash scripts/deploy.sh`
+without it removes the additional LAN binding and restores localhost-only access.
 
 ### Updates and operations
 

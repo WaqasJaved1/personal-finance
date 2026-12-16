@@ -1,0 +1,4 @@
+services:
+  web:
+    ports:
+      - "${LAN_BIND_ADDRESS:?Set LAN_BIND_ADDRESS in the root .env to this Mac's trusted LAN IPv4 address}:8080:8080"
