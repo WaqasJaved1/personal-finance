@@ -65,8 +65,9 @@ are not redirected as successful logins.
   then reloads stored rows. A 409 reports ambiguity and no saved changes.
 - The stored list shows **all accounts**, independently of the sync selector.
   Reload fetches only the database; it never triggers a bank sync.
-- **View transactions** defaults to All transactions. Select Uncategorized only
-  to show rows whose category is `null`. Filtering is local, stays selected on
+- **View transactions** defaults to Uncategorized only, showing rows whose
+  category is `null`. Select All transactions to include categorized rows.
+  Filtering is local, stays selected on
   reload and updates after category changes; it does not trigger a bank sync.
 - Select an existing rule category from a row's dropdown or enter free text,
   then Save. The dropdown and text field share the same draft and keyword-review

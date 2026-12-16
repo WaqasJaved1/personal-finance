@@ -7,7 +7,7 @@ export default function TransactionsPanel({ stored, disabled }: {
   stored: ReturnType<typeof useStoredTransactions>;
   disabled: boolean;
 }) {
-  const [uncategorizedOnly, setUncategorizedOnly] = useState(false);
+  const [uncategorizedOnly, setUncategorizedOnly] = useState(true);
   const categoryOptions = useCategoryOptions(stored.rulesRevision);
   const visibleTransactions = uncategorizedOnly
     ? stored.transactions.filter((transaction) => transaction.category === null)

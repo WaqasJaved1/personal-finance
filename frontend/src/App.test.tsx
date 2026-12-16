@@ -70,6 +70,7 @@ describe('finance workflow', () => {
     render(<App />);
     expect(screen.getByText('Loading category choices...')).toBeTruthy();
     await screen.findByText('Synthetic purchase');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'all');
     const row = within(screen.getByText('Synthetic purchase').closest('tr')!);
     const dropdown = row.getByRole('combobox', { name: /Choose existing category/ });
     await waitFor(() => expect((dropdown as HTMLSelectElement).disabled).toBe(false));
@@ -159,7 +160,7 @@ describe('finance workflow', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('filters only null categories locally and restores all rows when the filter is cleared', async () => {
+  it('defaults to uncategorized transactions and restores all rows when the filter is cleared', async () => {
     const user = userEvent.setup();
     const fetchMock = mockBackend({ rows: [
       transaction,
@@ -168,10 +169,8 @@ describe('finance workflow', () => {
     ] });
     render(<App />);
     await screen.findByText('Synthetic purchase');
-    expect(screen.getByText('Categorized purchase')).toBeTruthy();
-    expect(screen.getByText('Literal label purchase')).toBeTruthy();
     const filter = screen.getByRole('combobox', { name: 'View transactions' });
-    await user.selectOptions(filter, 'uncategorized');
+    expect((filter as HTMLSelectElement).value).toBe('uncategorized');
     expect(screen.getByText('Synthetic purchase')).toBeTruthy();
     expect(screen.queryByText('Categorized purchase')).toBeNull();
     expect(screen.queryByText('Literal label purchase')).toBeNull();
@@ -266,6 +265,7 @@ describe('finance workflow', () => {
       const fetchMock = mockRules();
       render(<App />);
       await screen.findByText('Synthetic purchase');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'all');
       const stored = within(screen.getByRole('region', { name: 'Stored transactions' }));
       await user.type(stored.getByRole('textbox'), 'Housing');
       const keyword = stored.getByRole('textbox', { name: 'Review rule keyword' });
@@ -328,6 +328,7 @@ describe('finance workflow', () => {
       const fetchMock = mockBackend({ rows: [{ ...transaction, description: null }] });
       render(<App />);
       const category = await screen.findByRole('textbox');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'all');
       await user.type(category, 'Housing');
       expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
       await user.click(screen.getByRole('checkbox', { name: 'Create matching rule' }));
@@ -393,6 +394,7 @@ describe('finance workflow', () => {
       expect(fetchMock).toHaveBeenCalledWith(`/api/categories/${ruleCategoryId}`, expect.objectContaining({ method: 'DELETE' }));
       expect(storedCalls()).toBe(6);
       await user.click(screen.getByRole('link', { name: 'Transactions' }));
+      await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'all');
       expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Grocery');
     });
 
@@ -543,6 +545,7 @@ describe('finance workflow', () => {
     const fetchMock = mockBackend();
     render(<App />);
     await screen.findByText('Synthetic purchase');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'View transactions' }), 'all');
     const row = screen.getByText('Synthetic purchase').closest('tr')!;
     const input = within(row).getByRole('textbox');
     await user.type(input, '  Groceries  ');
